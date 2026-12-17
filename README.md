@@ -8,20 +8,27 @@
 ![No telemetry](https://img.shields.io/badge/telemetry-none-success)
 
 > 一个常驻桌面最上层的 Windows 小工具：用红绿灯显示本机 **Claude Code / Codex / DeepSeek Harness**
-> 会话的当前状态，在某个会话**需要你回答 / 已完成 / 出错**时提醒你。
-> 支持总览窗、隐私模式、托盘与开机自启。
+> 会话的当前状态，在某个会话**需要你回答 / 已完成 / 出错**时提醒你；不在电脑边时可推送到
+> **Qmsg 酱（QQ）/ 飞书 / SMTP 邮件**。
+> 支持总览窗、暂离模式、隐私模式、自定义通知模板、托盘与开机自启。
 >
 > An always-on-top Windows tray app that shows the live status of local **Claude Code,
-> Codex and DeepSeek Harness** sessions as a traffic light.
+> Codex and DeepSeek Harness** sessions as a traffic light, with optional phone push
+> (Qmsg / Feishu / SMTP) when you are away.
 
 | 主窗口（隐私模式） | 总览窗（隐私模式） |
 |---|---|
 | ![](docs/screenshots/main.png) | ![](docs/screenshots/overview.png) |
 
+| 设置 · 外部通知页签（Qmsg 推荐 / 飞书 / SMTP） |
+|---|
+| ![](docs/screenshots/settings-external.png) |
+
 ## 项目状态
 
-当前版本 **v0.6.0**（2026-12-17）：Claude Code / Codex / DeepSeek Harness 多来源监控，
-新增外部通知（飞书 / Qmsg 酱 / SMTP，分级内容 + 优先级降级 + 配置导出导入），
+当前版本 **v0.6.0**（2026-12-17，[Release v0.6.0](../../releases/tag/v0.6.0)）：
+Claude Code / Codex / DeepSeek Harness 多来源监控，外部通知（Qmsg 酱 / 飞书 / SMTP，
+4 级内容分级 + 优先级降级 + 自定义模板 + 配置导出导入），
 含安装包、覆盖升级、软件内更新、隐私模式与 GitHub Actions 自动发布。
 最新下载见 [Releases](../../releases)。
 
@@ -307,12 +314,17 @@ traffic light. (The window title is “AI 状态红绿灯” because it now cove
   currently focus their host window.
 - A compact overview window with one tile per session.
 - Tray balloon + sound when a session needs input, finishes, or fails; click to jump.
-- **External notifications (optional)**: when you are away (manual away mode, or screen
-  locked / screensaver / suspended), push state changes to Feishu group bot webhook,
-  Qmsg (QQ) or SMTP email. Configurable content level (1–4; privacy mode forces minimal
-  status only), per-channel enable switches, reorderable priority with automatic failover
-  (first success stops), optional override for locked/suspended even when the master switch
-  is off, and config export/import across computers.
+- **External notifications (optional)**: when you are away (manual away mode — toggle in
+  the main header / overview window / tray — or screen locked / screensaver / suspended),
+  push state changes to **Qmsg (QQ, recommended)**, Feishu group bot webhook, or SMTP
+  email. Unified plain-text notification with traffic-light emoji, per-kind labels,
+  configurable content level (1–4; level 1 also lists every active conversation's status;
+  privacy mode forces minimal status only), reorderable channel priority with automatic
+  failover (first success stops), optional override for locked/suspended even when the
+  master switch is off, a computer-name footer toggle, a full custom template editor with
+  placeholders, and config export/import across computers.
+- **Settings tabs**: General / External notifications / Updates & hooks / Monitor sources,
+  each with an inline explanation and provider setup hints (e.g. three-step Qmsg guide).
 - **Privacy mode**: hides conversation titles, prompts, replies, paths and notification
   text, leaving only statuses (aliases look like `Claude 1`, `Codex 1`, `DSH 1`).
 - Tray icon, optional start-at-login, installer with in-place upgrades and in-app updates.
