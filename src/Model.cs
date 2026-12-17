@@ -167,6 +167,10 @@ namespace ClaudeTrafficLight
         public string SmtpPass = "";
         public string SmtpFrom = "";
         public string SmtpTo = "";
+        /// <summary>通知底部显示电脑名（隐私模式下自动隐藏）。</summary>
+        public bool ShowHostInNotify = true;
+        /// <summary>自定义通知模板；留空使用内置模板。</summary>
+        public string NotifyTemplate = "";
         /// <summary>暂离模式：用户手动标记「不在电脑边」（外部推送只在不在电脑边时发送）。</summary>
         public bool AwayMode;
         /// <summary>锁屏/休眠/屏保时自动推送（即使外部推送总开关关闭）。</summary>
@@ -328,6 +332,8 @@ namespace ClaudeTrafficLight
             SmtpPass = Json.Str(d, "smtpPass");
             SmtpFrom = Json.Str(d, "smtpFrom");
             SmtpTo = Json.Str(d, "smtpTo");
+            ShowHostInNotify = Json.Bool(d, "showHostInNotify", ShowHostInNotify);
+            NotifyTemplate = Json.Str(d, "notifyTemplate");
             AwayMode = Json.Bool(d, "awayMode", AwayMode);
             PushOnLocked = Json.Bool(d, "pushOnLocked", PushOnLocked);
             if (d.ContainsKey("channelOrder")) ChannelOrder = NormalizeChannelOrder(Strings(d, "channelOrder"));
@@ -417,6 +423,8 @@ namespace ClaudeTrafficLight
             d["smtpPass"] = SmtpPass ?? "";
             d["smtpFrom"] = SmtpFrom ?? "";
             d["smtpTo"] = SmtpTo ?? "";
+            d["showHostInNotify"] = ShowHostInNotify;
+            d["notifyTemplate"] = NotifyTemplate ?? "";
             d["awayMode"] = AwayMode;
             d["pushOnLocked"] = PushOnLocked;
             d["channelOrder"] = NormalizeChannelOrder(ChannelOrder);
@@ -462,6 +470,8 @@ namespace ClaudeTrafficLight
             SmtpPass = o.SmtpPass ?? "";
             SmtpFrom = o.SmtpFrom ?? "";
             SmtpTo = o.SmtpTo ?? "";
+            ShowHostInNotify = o.ShowHostInNotify;
+            NotifyTemplate = o.NotifyTemplate ?? "";
             AwayMode = o.AwayMode;
             PushOnLocked = o.PushOnLocked;
             ChannelOrder = NormalizeChannelOrder(o.ChannelOrder);

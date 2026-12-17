@@ -12,7 +12,7 @@ namespace ClaudeTrafficLight
     internal sealed class SettingsForm : Form
     {
         private readonly AppSettings _settings;
-        private readonly CheckBox[] _checks = new CheckBox[21];
+        private readonly CheckBox[] _checks = new CheckBox[22];
         private Label _hookStatus;
         private Button _hookBtn;
         private Label _updateStatus;
@@ -30,6 +30,7 @@ namespace ClaudeTrafficLight
         private Panel _scroll;
         private int _restoreScrollY = -1;
         private int _activePage = 0;
+        private bool _resettingTemplate;
         public event Action UiScaleChanged;
         private readonly List<SessionInfo> _sessions;
         private readonly Func<SessionInfo, string> _nameProvider;
@@ -426,6 +427,10 @@ namespace ClaudeTrafficLight
                 delegate { _settings.PushOnLocked = _checks[20].Checked; Save(); });
             y += Px(28);
 
+            _checks[21] = AddCheck("通知底部显示电脑名（隐私模式下自动隐藏）", x, y, _settings.ShowHostInNotify,
+                delegate { _settings.ShowHostInNotify = _checks[21].Checked; Save(); });
+            y += Px(28);
+
             AddHint("在电脑边只弹本机气泡；暂离/锁屏/休眠/屏保时按优先级发外部", x + Px(22), y);
             y += Px(24);
 
@@ -645,7 +650,51 @@ namespace ClaudeTrafficLight
             AddHint("邮箱预设自动填服务器/端口；QQ/163/126 填授权码；465=SSL / 587=STARTTLS", x + Px(22), y);
             y += Px(22);
             _smtpStatus = AddStatusLabel(x, y);
-            y += Px(24);
+            y += Px(34);
+
+            // 通知模板
+            AddFieldLabel("通知模板", x, y + Px(3));
+            Button tplReset = AddSmallButton("恢复默认", y - Px(3));
+            y += Px(30);
+
+            TextBox tplBox = new TextBox();
+            tplBox.Multiline = true;
+            tplBox.AcceptsReturn = true;
+            tplBox.WordWrap = false;
+            tplBox.ScrollBars = ScrollBars.Vertical;
+            tplBox.Font = _fonts.F75;
+            tplBox.BackColor = Ui.Bg2;
+            tplBox.ForeColor = Ui.Text;
+            tplBox.BorderStyle = BorderStyle.FixedSingle;
+            tplBox.Location = new Point(x, y);
+            tplBox.Size = new Size(ClientSize.Width - Px(48), Px(156));
+            tplBox.Text = (string.IsNullOrEmpty(_settings.NotifyTemplate)
+                ? PushMessageBuilder.DefaultTemplate : _settings.NotifyTemplate)
+                .Replace("\r\n", "\n").Replace("\n", "\r\n");
+            tplBox.TextChanged += delegate
+            {
+                if (_resettingTemplate) return;
+                _settings.NotifyTemplate = tplBox.Text;
+                Save();
+            };
+            _scroll.Controls.Add(tplBox);
+            y += Px(164);
+
+            tplReset.Click += delegate
+            {
+                _resettingTemplate = true;
+                _settings.NotifyTemplate = "";
+                Save();
+                tplBox.Text = PushMessageBuilder.DefaultTemplate.Replace("\n", "\r\n");
+                _resettingTemplate = false;
+            };
+
+            AddWrappedHint(
+                "占位符：{emoji} {status} {provider} {title} {project} {summary} {question} {options} {lastPrompt} {time} {host} {sessionId}\n" +
+                "组合块：{headline} {metaLine} {summaryLine} {questionLine} {optionsLines} {lastPromptLine} {allStatusBlock} {footerLine}\n" +
+                "占位符为空时整行自动省略；{allStatusBlock} 仅在「仅状态」级别显示所有对话当前状态；清空模板并用「恢复默认」可还原内置模板。",
+                x, y, ClientSize.Width - Px(48), Px(112));
+            y += Px(118);
             }
 
             // 底部按钮跟随内容高度（内容超过一屏时由滚动面板兜住）
@@ -779,6 +828,19 @@ namespace ClaudeTrafficLight
             };
             _scroll.Controls.Add(l);
             return l;
+        }
+
+        private void AddWrappedHint(string text, int x, int y, int width, int height)
+        {
+            Label l = new Label();
+            l.Text = text;
+            l.AutoSize = false;
+            l.Font = _fonts.F75;
+            l.ForeColor = Ui.TextFaint;
+            l.BackColor = Ui.Bg;
+            l.Location = new Point(x, y);
+            l.Size = new Size(width, height);
+            _scroll.Controls.Add(l);
         }
 
         private void RefreshPriorityList(ListBox list, int selected)

@@ -191,12 +191,10 @@ namespace ClaudeTrafficLight
             catch { }
         }
 
-        /// <summary>隐私模式下的显示名：只给“来源 + 序号”，不暴露标题/项目名。</summary>
-        private string NameFor(SessionInfo s)
+        /// <summary>隐私别名：只给“来源 + 序号”，不暴露标题/项目名。</summary>
+        private string AliasFor(SessionInfo s)
         {
             if (s == null) return "";
-            if (!_settings.PrivacyMode) return s.DisplayTitle();
-
             string key = s.Provider + ":" + s.SessionId;
             int n;
             if (!_aliases.TryGetValue(key, out n))
@@ -209,6 +207,14 @@ namespace ClaudeTrafficLight
                 _aliases[key] = n;
             }
             return Ui.ProviderLabel(s.Provider) + " " + n;
+        }
+
+        /// <summary>隐私模式下的显示名：只给“来源 + 序号”，不暴露标题/项目名。</summary>
+        private string NameFor(SessionInfo s)
+        {
+            if (s == null) return "";
+            if (!_settings.PrivacyMode) return s.DisplayTitle();
+            return AliasFor(s);
         }
 
         public void ExitFromOutside()
@@ -656,7 +662,22 @@ namespace ClaudeTrafficLight
                 bool forcedAway = IsForcedAway();
                 bool away = forcedAway || _settings.AwayMode;
                 bool externalAllowed = away && (_settings.ExternalNotify || (forcedAway && _settings.PushOnLocked));
-                if (externalAllowed) _external.Notify(ev);
+                if (externalAllowed)
+                {
+                    List<PushStatusItem> statuses = new List<PushStatusItem>();
+                    List<SessionInfo> snap = _monitor.Snapshot;
+                    for (int i = 0; i < snap.Count; i++)
+                    {
+                        SessionInfo s = snap[i];
+                        if (!s.Alive || s.State == SessState.Offline) continue;
+                        if (_settings.IsMuted(s)) continue;
+                        PushStatusItem item = new PushStatusItem();
+                        item.Name = AliasFor(s);
+                        item.State = s.State;
+                        statuses.Add(item);
+                    }
+                    _external.Notify(ev, statuses);
+                }
             }
 
             if (!_settings.Notify) return;

@@ -17,9 +17,31 @@ namespace ClaudeTrafficLight
         public string Content = "";
     }
 
-    /// <summary>按内容级别（并有隐私模式封顶）把状态变化事件构造成外发文本。</summary>
+    /// <summary>「仅状态」级别里附带的所有对话当前状态（不含标题，隐私安全）。</summary>
+    internal sealed class PushStatusItem
+    {
+        public string Name = "";
+        public SessState State;
+    }
+
+    /// <summary>按内容级别（并有隐私模式封顶）把状态变化事件构造成外发文本；支持用户自定义模板。</summary>
     internal static class PushMessageBuilder
     {
+        public const string DefaultTemplate =
+            "{headline}\n" +
+            "{metaLine}\n" +
+            "\n" +
+            "{summaryLine}\n" +
+            "{questionLine}\n" +
+            "{optionsLines}\n" +
+            "{lastPromptLine}\n" +
+            "{allStatusBlock}\n" +
+            "\n" +
+            "{footerLine}";
+
+        private static readonly Regex TokenRegex =
+            new Regex(@"\{([a-zA-Z][a-zA-Z0-9_]*)\}", RegexOptions.Compiled);
+
         public static int EffectiveLevel(AppSettings s)
         {
             if (s == null) return 1;
@@ -37,75 +59,229 @@ namespace ClaudeTrafficLight
             return "已完成";
         }
 
+        private static string KindEmoji(string kind)
+        {
+            if (kind == "needs") return "🔴";
+            if (kind == "error") return "🟣";
+            return "🟢";
+        }
+
+        private static string StateEmoji(SessState st)
+        {
+            switch (st)
+            {
+                case SessState.NeedsInput: return "🔴";
+                case SessState.Working: return "🟡";
+                case SessState.Done: return "🟢";
+                case SessState.Error: return "🟣";
+                default: return "⚪";
+            }
+        }
+
+        private static string StateText(SessState st)
+        {
+            switch (st)
+            {
+                case SessState.NeedsInput: return "需要你回答";
+                case SessState.Working: return "工作中";
+                case SessState.Done: return "已完成";
+                case SessState.Error: return "出错";
+                default: return "已结束";
+            }
+        }
+
         public static PushMessage Build(MonitorEvent ev, AppSettings s)
+        {
+            return Build(ev, s, null);
+        }
+
+        public static PushMessage Build(MonitorEvent ev, AppSettings s, List<PushStatusItem> allStatus)
         {
             PushMessage m = new PushMessage();
             m.Kind = ev.Kind ?? "";
             int level = EffectiveLevel(s);
             SessionInfo si = ev.Session;
+            string kind = ev.Kind ?? "";
             string provider = Ui.ProviderLabel(si.Provider);
-            string kindText = KindText(ev.Kind);
-            string time = DateTime.Now.ToString("MM-dd HH:mm", CultureInfo.InvariantCulture);
+            string status = KindText(kind);
+            string emoji = KindEmoji(kind);
 
-            string title = "[" + provider + "] " + kindText;
-            if (level >= 2)
-            {
-                string dt = Ui.Shorten(si.DisplayTitle(), 50);
-                if (!string.IsNullOrEmpty(dt)) title += " · " + dt;
-            }
-            m.Title = Ui.Shorten(title, 80);
-
-            StringBuilder sb = new StringBuilder();
-            sb.Append("[").Append(provider).Append("] ").Append(kindText).Append(" · ").Append(time);
-
-            if (level >= 2)
-            {
-                string dt = Ui.Shorten(si.DisplayTitle(), 80);
-                if (!string.IsNullOrEmpty(dt)) sb.Append("\n会话：").Append(dt);
-                string pn = Ui.Shorten(si.ProjectName, 80);
-                if (!string.IsNullOrEmpty(pn) && !string.Equals(pn, dt, StringComparison.OrdinalIgnoreCase))
-                    sb.Append("\n项目：").Append(pn);
-            }
-
-            if (level >= 3)
-            {
-                string sum = Ui.Shorten(ev.Text, 180);
-                if (!string.IsNullOrEmpty(sum)) sb.Append("\n摘要：").Append(sum);
-            }
-
+            string title = level >= 2 ? Ui.Shorten(si.DisplayTitle(), 60) : "";
+            string project = level >= 2 ? Ui.Shorten(si.ProjectName, 50) : "";
+            string summary = level >= 3 ? Ui.Shorten(ev.Text, 180) : "";
+            string q = "";
+            string qHeader = "";
+            string options = "";
+            string lastPrompt = "";
             if (level >= 4)
             {
-                string q = si.PendingQuestion;
+                q = si.PendingQuestion;
                 if (string.IsNullOrEmpty(q)) q = si.WaitingFor;
                 q = Ui.Shorten(q, 300);
-                if (!string.IsNullOrEmpty(q))
-                {
-                    if (!string.IsNullOrEmpty(si.PendingHeader))
-                        sb.Append("\n问题（").Append(Ui.Shorten(si.PendingHeader, 40)).Append("）：").Append(q);
-                    else
-                        sb.Append("\n问题：").Append(q);
-                }
-
-                if (si.PendingOptions != null && si.PendingOptions.Length > 0)
-                {
-                    sb.Append("\n选项：");
-                    int n = Math.Min(si.PendingOptions.Length, 8);
-                    for (int i = 0; i < n; i++)
-                    {
-                        string opt = Ui.Shorten(si.PendingOptions[i], 80);
-                        if (string.IsNullOrEmpty(opt)) continue;
-                        sb.Append("\n  ").Append(i + 1).Append(". ").Append(opt);
-                    }
-                    if (si.PendingOptions.Length > n)
-                        sb.Append("\n  …（共 ").Append(si.PendingOptions.Length).Append(" 项）");
-                }
-
-                string lp = Ui.Shorten(si.LastPrompt, 180);
-                if (!string.IsNullOrEmpty(lp)) sb.Append("\n最后提问：").Append(lp);
+                qHeader = Ui.Shorten(si.PendingHeader, 40);
+                options = FormatOptions(si.PendingOptions);
+                lastPrompt = Ui.Shorten(si.LastPrompt, 180);
             }
 
-            m.Content = sb.ToString();
+            string time = DateTime.Now.ToString("MM-dd HH:mm", CultureInfo.InvariantCulture);
+            string host = (s.ShowHostInNotify && !s.PrivacyMode) ? Environment.MachineName : "";
+            string hostSuffix = string.IsNullOrEmpty(host) ? "" : " · " + host;
+
+            string headline;
+            if (level == 1)
+                headline = emoji + " " + provider + " " + status;
+            else
+                headline = emoji + " " + status + (string.IsNullOrEmpty(title) ? " · " + provider : " · " + title);
+
+            string metaLine = "";
+            if (level >= 2)
+            {
+                metaLine = provider;
+                if (!string.IsNullOrEmpty(project) && !string.Equals(project, title, StringComparison.OrdinalIgnoreCase))
+                    metaLine += " · " + project;
+            }
+
+            string summaryLine = "";
+            if (!string.IsNullOrEmpty(summary))
+            {
+                if (kind == "error") summaryLine = "⚠️ 错误：" + summary;
+                else if (kind == "done") summaryLine = "📝 摘要：" + summary;
+                else summaryLine = "💬 摘要：" + summary;
+            }
+
+            string questionLine = "";
+            if (!string.IsNullOrEmpty(q))
+            {
+                if (!string.IsNullOrEmpty(qHeader)) questionLine = "❓ 问题（" + qHeader + "）：" + q;
+                else questionLine = "❓ 问题：" + q;
+            }
+
+            string optionsLines = string.IsNullOrEmpty(options) ? "" : "选项：" + options;
+            string lastPromptLine = string.IsNullOrEmpty(lastPrompt) ? "" : "💭 最后提问：" + lastPrompt;
+            string allStatusBlock = level == 1 ? BuildAllStatus(allStatus) : "";
+            string footerLine = "🕒 " + time + hostSuffix;
+
+            m.Title = Ui.Shorten(BuildSubject(level, kind, status, provider, title), 90);
+
+            Dictionary<string, string> tokens = new Dictionary<string, string>(StringComparer.Ordinal);
+            tokens["emoji"] = emoji;
+            tokens["status"] = status;
+            tokens["kind"] = kind;
+            tokens["provider"] = provider;
+            tokens["title"] = title;
+            tokens["project"] = project;
+            tokens["summary"] = summary;
+            tokens["error"] = kind == "error" ? summary : "";
+            tokens["question"] = q;
+            tokens["questionHeader"] = qHeader;
+            tokens["options"] = options;
+            tokens["lastPrompt"] = lastPrompt;
+            tokens["time"] = time;
+            tokens["host"] = host;
+            tokens["sessionId"] = si.SessionId ?? "";
+            tokens["level"] = level.ToString(CultureInfo.InvariantCulture);
+            tokens["headline"] = headline;
+            tokens["metaLine"] = metaLine;
+            tokens["summaryLine"] = summaryLine;
+            tokens["questionLine"] = questionLine;
+            tokens["optionsLines"] = optionsLines;
+            tokens["lastPromptLine"] = lastPromptLine;
+            tokens["allStatusBlock"] = allStatusBlock;
+            tokens["footerLine"] = footerLine;
+
+            string template = string.IsNullOrEmpty(s.NotifyTemplate) ? DefaultTemplate : s.NotifyTemplate;
+            m.Content = RenderTemplate(template, tokens);
             return m;
+        }
+
+        private static string BuildSubject(int level, string kind, string status, string provider, string title)
+        {
+            string t = "[" + status + "] " + provider;
+            if (level >= 2 && !string.IsNullOrEmpty(title)) t += " · " + title;
+            return t;
+        }
+
+        private static string FormatOptions(string[] opts)
+        {
+            if (opts == null || opts.Length == 0) return "";
+            string[] circled = new string[] { "①", "②", "③", "④", "⑤" };
+            List<string> parts = new List<string>();
+            int n = Math.Min(opts.Length, 5);
+            for (int i = 0; i < n; i++)
+            {
+                string opt = Ui.Shorten(opts[i], 60);
+                if (string.IsNullOrEmpty(opt)) continue;
+                parts.Add(circled[i] + " " + opt);
+            }
+            if (parts.Count == 0) return "";
+            string s = string.Join("　", parts.ToArray());
+            if (opts.Length > 5) s += "　…共 " + opts.Length + " 项";
+            return s;
+        }
+
+        private static string BuildAllStatus(List<PushStatusItem> all)
+        {
+            if (all == null || all.Count == 0) return "";
+            int total = 0;
+            for (int i = 0; i < all.Count; i++)
+                if (all[i] != null && all[i].State != SessState.Offline) total++;
+            if (total == 0) return "";
+
+            StringBuilder sb = new StringBuilder();
+            sb.Append("📊 当前对话（").Append(total).Append("）");
+            int shown = 0;
+            for (int i = 0; i < all.Count; i++)
+            {
+                PushStatusItem it = all[i];
+                if (it == null || it.State == SessState.Offline) continue;
+                if (shown >= 12)
+                {
+                    sb.Append("\n…还有 ").Append(total - shown).Append(" 个对话");
+                    break;
+                }
+                sb.Append("\n").Append(StateEmoji(it.State)).Append(" ")
+                  .Append(it.Name).Append(" · ").Append(StateText(it.State));
+                shown++;
+            }
+            return sb.ToString();
+        }
+
+        private static string RenderTemplate(string template, Dictionary<string, string> tokens)
+        {
+            string[] raw = (template ?? "").Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+            List<string> collected = new List<string>();
+            for (int i = 0; i < raw.Length; i++)
+            {
+                string line = raw[i];
+                bool hadToken = TokenRegex.IsMatch(line);
+                string expanded = TokenRegex.Replace(line, delegate(Match match)
+                {
+                    string name = match.Groups[1].Value;
+                    string v;
+                    if (tokens.TryGetValue(name, out v)) return v;
+                    return match.Value;
+                });
+                if (hadToken && line.Trim().Length > 0 && expanded.Trim().Length == 0) continue;
+                string norm = expanded.Replace("\r\n", "\n").Replace('\r', '\n');
+                string[] subs = norm.Split('\n');
+                for (int j = 0; j < subs.Length; j++) collected.Add(subs[j]);
+            }
+
+            List<string> cleaned = new List<string>();
+            for (int i = 0; i < collected.Count; i++)
+            {
+                string line = collected[i].TrimEnd();
+                if (line.Trim().Length == 0)
+                {
+                    if (cleaned.Count == 0) continue;
+                    if (cleaned[cleaned.Count - 1].Trim().Length == 0) continue;
+                    cleaned.Add("");
+                }
+                else cleaned.Add(line);
+            }
+            while (cleaned.Count > 0 && cleaned[cleaned.Count - 1].Trim().Length == 0)
+                cleaned.RemoveAt(cleaned.Count - 1);
+            return string.Join("\n", cleaned.ToArray());
         }
 
         public static PushMessage BuildTest(AppSettings s)
@@ -125,17 +301,14 @@ namespace ClaudeTrafficLight
             ev.Session = si;
             ev.Text = "这是一条测试通知，外部推送已配置成功。";
 
-            PushMessage m = Build(ev, s);
-            m.Kind = "test";
-            int level = EffectiveLevel(s);
-            string time = DateTime.Now.ToString("MM-dd HH:mm", CultureInfo.InvariantCulture);
-            string title = "[Claude] 外部通知测试";
-            if (level >= 2) title += " · 修复登录问题（示例）";
-            m.Title = Ui.Shorten(title, 80);
+            List<PushStatusItem> all = new List<PushStatusItem>();
+            all.Add(new PushStatusItem { Name = "Claude 1", State = SessState.NeedsInput });
+            all.Add(new PushStatusItem { Name = "Claude 2", State = SessState.Working });
+            all.Add(new PushStatusItem { Name = "Claude 3", State = SessState.Done });
+            all.Add(new PushStatusItem { Name = "Codex 1", State = SessState.Error });
 
-            int nl = m.Content.IndexOf('\n');
-            string rest = nl >= 0 ? m.Content.Substring(nl) : "";
-            m.Content = "[Claude] 外部通知测试 · " + time + rest;
+            PushMessage m = Build(ev, s, all);
+            m.Kind = "test";
             return m;
         }
     }
@@ -362,10 +535,16 @@ namespace ClaudeTrafficLight
     /// <summary>外部推送队列：UI 线程只入队，后台线程按当前设置向已启用的渠道发送。</summary>
     internal sealed class ExternalNotify : IDisposable
     {
+        private sealed class QueuedPush
+        {
+            public MonitorEvent Event;
+            public List<PushStatusItem> Statuses;
+        }
+
         private const int MaxQueue = 60;
         private readonly AppSettings _settings;
         private readonly object _sync = new object();
-        private readonly Queue<MonitorEvent> _queue = new Queue<MonitorEvent>();
+        private readonly Queue<QueuedPush> _queue = new Queue<QueuedPush>();
         private readonly Thread _thread;
         private volatile bool _stop;
 
@@ -380,7 +559,15 @@ namespace ClaudeTrafficLight
 
         public void Notify(MonitorEvent ev)
         {
+            Notify(ev, null);
+        }
+
+        public void Notify(MonitorEvent ev, List<PushStatusItem> allStatus)
+        {
             if (ev == null || ev.Session == null) return;
+            QueuedPush qp = new QueuedPush();
+            qp.Event = ev;
+            qp.Statuses = allStatus != null ? new List<PushStatusItem>(allStatus) : null;
             lock (_sync)
             {
                 if (_stop) return;
@@ -389,7 +576,7 @@ namespace ClaudeTrafficLight
                     _queue.Dequeue();
                     Log.Write("push queue full, drop oldest");
                 }
-                _queue.Enqueue(ev);
+                _queue.Enqueue(qp);
                 System.Threading.Monitor.Pulse(_sync);
             }
         }
@@ -398,24 +585,24 @@ namespace ClaudeTrafficLight
         {
             while (true)
             {
-                MonitorEvent ev = null;
+                QueuedPush item = null;
                 lock (_sync)
                 {
                     while (_queue.Count == 0 && !_stop)
                         System.Threading.Monitor.Wait(_sync);
                     if (_stop && _queue.Count == 0) return;
-                    if (_queue.Count > 0) ev = _queue.Dequeue();
+                    if (_queue.Count > 0) item = _queue.Dequeue();
                 }
-                if (ev == null) continue;
-                try { Dispatch(ev); }
+                if (item == null) continue;
+                try { Dispatch(item.Event, item.Statuses); }
                 catch (Exception ex) { Log.Write("push error: " + ex.GetType().Name); }
             }
         }
 
-        private void Dispatch(MonitorEvent ev)
+        private void Dispatch(MonitorEvent ev, List<PushStatusItem> allStatus)
         {
             AppSettings s = _settings;
-            PushMessage m = PushMessageBuilder.Build(ev, s);
+            PushMessage m = PushMessageBuilder.Build(ev, s, allStatus);
             string kind = ev.Kind ?? "";
             string[] order = AppSettings.NormalizeChannelOrder(s.ChannelOrder);
             bool anyEnabled = false;
