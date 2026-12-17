@@ -156,7 +156,11 @@ namespace ClaudeTrafficLight
         public bool FeishuEnabled;
         public string FeishuWebhook = "";
         public string FeishuSecret = "";
+        public bool QmsgEnabled;
+        public string QmsgKey = "";
         public bool SmtpEnabled;
+        /// <summary>邮箱类型预设：custom / qq / 163 / 126 / gmail / outlook。</summary>
+        public string SmtpPreset = "custom";
         public string SmtpHost = "";
         public int SmtpPort = 587;
         public string SmtpUser = "";
@@ -167,12 +171,59 @@ namespace ClaudeTrafficLight
         public bool AwayMode;
         /// <summary>锁屏/休眠/屏保时自动推送（即使外部推送总开关关闭）。</summary>
         public bool PushOnLocked;
-        /// <summary>外部渠道优先级顺序（"feishu" / "smtp"）：依次尝试，成功即停。</summary>
+        /// <summary>外部渠道优先级顺序（"feishu" / "qmsg" / "smtp"）：依次尝试，成功即停。</summary>
         public string[] ChannelOrder = DefaultChannelOrder();
+        /// <summary>设置页收起的分区：general / update / monitor / external。</summary>
+        public string[] CollapsedSections = DefaultCollapsedSections();
+
+        public static string[] DefaultCollapsedSections()
+        {
+            return new string[] { "update", "monitor" };
+        }
+
+        public static bool IsSectionKey(string key)
+        {
+            return key == "general" || key == "update" || key == "monitor" || key == "external";
+        }
+
+        public static string[] NormalizeCollapsedSections(string[] input)
+        {
+            List<string> list = new List<string>();
+            if (input != null)
+            {
+                for (int i = 0; i < input.Length; i++)
+                {
+                    string k = (input[i] ?? "").Trim().ToLowerInvariant();
+                    if (!IsSectionKey(k) || list.Contains(k)) continue;
+                    list.Add(k);
+                }
+            }
+            return list.ToArray();
+        }
 
         public static string[] DefaultChannelOrder()
         {
-            return new string[] { "feishu", "smtp" };
+            return new string[] { "feishu", "qmsg", "smtp" };
+        }
+
+        public static string NormalizeSmtpPreset(string preset)
+        {
+            string p = (preset ?? "").Trim().ToLowerInvariant();
+            if (p == "qq" || p == "163" || p == "126" || p == "gmail" || p == "outlook") return p;
+            return "custom";
+        }
+
+        public static void SmtpPresetHostPort(string preset, out string host, out int port)
+        {
+            switch (NormalizeSmtpPreset(preset))
+            {
+                case "qq": host = "smtp.qq.com"; port = 465; return;
+                case "163": host = "smtp.163.com"; port = 465; return;
+                case "126": host = "smtp.126.com"; port = 465; return;
+                case "gmail": host = "smtp.gmail.com"; port = 587; return;
+                case "outlook": host = "smtp.office365.com"; port = 587; return;
+                default: host = ""; port = 587; return;
+            }
         }
 
         public static string[] NormalizeChannelOrder(string[] input)
@@ -197,7 +248,7 @@ namespace ClaudeTrafficLight
 
         public static bool IsChannelKey(string key)
         {
-            return key == "feishu" || key == "smtp";
+            return key == "feishu" || key == "qmsg" || key == "smtp";
         }
 
         public bool IsMuted(SessionInfo s)
@@ -293,7 +344,10 @@ namespace ClaudeTrafficLight
             FeishuEnabled = Json.Bool(d, "feishuEnabled", FeishuEnabled);
             FeishuWebhook = Json.Str(d, "feishuWebhook");
             FeishuSecret = Json.Str(d, "feishuSecret");
+            QmsgEnabled = Json.Bool(d, "qmsgEnabled", QmsgEnabled);
+            QmsgKey = Json.Str(d, "qmsgKey");
             SmtpEnabled = Json.Bool(d, "smtpEnabled", SmtpEnabled);
+            SmtpPreset = NormalizeSmtpPreset(Json.Str(d, "smtpPreset"));
             SmtpHost = Json.Str(d, "smtpHost");
             SmtpPort = (int)Json.Long(d, "smtpPort", SmtpPort);
             if (SmtpPort < 1 || SmtpPort > 65535) SmtpPort = 587;
@@ -304,6 +358,7 @@ namespace ClaudeTrafficLight
             AwayMode = Json.Bool(d, "awayMode", AwayMode);
             PushOnLocked = Json.Bool(d, "pushOnLocked", PushOnLocked);
             if (d.ContainsKey("channelOrder")) ChannelOrder = NormalizeChannelOrder(Strings(d, "channelOrder"));
+            if (d.ContainsKey("collapsedSections")) CollapsedSections = NormalizeCollapsedSections(Strings(d, "collapsedSections"));
         }
 
         private static double Number(Dictionary<string, object> d, string key, double def)
@@ -380,7 +435,10 @@ namespace ClaudeTrafficLight
             d["feishuEnabled"] = FeishuEnabled;
             d["feishuWebhook"] = FeishuWebhook ?? "";
             d["feishuSecret"] = FeishuSecret ?? "";
+            d["qmsgEnabled"] = QmsgEnabled;
+            d["qmsgKey"] = QmsgKey ?? "";
             d["smtpEnabled"] = SmtpEnabled;
+            d["smtpPreset"] = NormalizeSmtpPreset(SmtpPreset);
             d["smtpHost"] = SmtpHost ?? "";
             d["smtpPort"] = SmtpPort;
             d["smtpUser"] = SmtpUser ?? "";
@@ -390,6 +448,7 @@ namespace ClaudeTrafficLight
             d["awayMode"] = AwayMode;
             d["pushOnLocked"] = PushOnLocked;
             d["channelOrder"] = NormalizeChannelOrder(ChannelOrder);
+            d["collapsedSections"] = NormalizeCollapsedSections(CollapsedSections);
             return d;
         }
 
@@ -422,7 +481,10 @@ namespace ClaudeTrafficLight
             FeishuEnabled = o.FeishuEnabled;
             FeishuWebhook = o.FeishuWebhook ?? "";
             FeishuSecret = o.FeishuSecret ?? "";
+            QmsgEnabled = o.QmsgEnabled;
+            QmsgKey = o.QmsgKey ?? "";
             SmtpEnabled = o.SmtpEnabled;
+            SmtpPreset = NormalizeSmtpPreset(o.SmtpPreset);
             SmtpHost = o.SmtpHost ?? "";
             SmtpPort = o.SmtpPort;
             SmtpUser = o.SmtpUser ?? "";
@@ -432,6 +494,7 @@ namespace ClaudeTrafficLight
             AwayMode = o.AwayMode;
             PushOnLocked = o.PushOnLocked;
             ChannelOrder = NormalizeChannelOrder(o.ChannelOrder);
+            CollapsedSections = NormalizeCollapsedSections(o.CollapsedSections);
         }
 
         public void Save()

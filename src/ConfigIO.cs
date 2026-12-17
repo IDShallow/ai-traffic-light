@@ -69,7 +69,7 @@ namespace ClaudeTrafficLight
             if (d == null) return false;
             string[] keys = new string[]
             {
-                "externalNotify", "notify", "feishuEnabled", "smtpEnabled",
+                "externalNotify", "notify", "feishuEnabled", "qmsgEnabled", "smtpEnabled",
                 "privacyMode", "topMost"
             };
             for (int i = 0; i < keys.Length; i++)

@@ -5,6 +5,7 @@ using System.IO;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 
 namespace ClaudeTrafficLight
@@ -142,17 +143,67 @@ namespace ClaudeTrafficLight
     /// <summary>外部渠道的纯发送实现（同步、可被后台线程调用）。成功返回 ""，失败返回简短原因。</summary>
     internal static class PushChannels
     {
+        private static readonly object QmsgSync = new object();
+        private static DateTime QmsgLast = DateTime.MinValue;
+
         public static string SendTest(string channel, AppSettings s)
         {
             PushMessage m = PushMessageBuilder.BuildTest(s);
             string err;
             if (channel == "feishu") err = SendFeishu(m, s.FeishuWebhook, s.FeishuSecret);
+            else if (channel == "qmsg") err = SendQmsg(m, s.QmsgKey);
             else if (channel == "smtp") err = SendSmtp(m, s.SmtpHost, s.SmtpPort, s.SmtpUser, s.SmtpPass, s.SmtpFrom, s.SmtpTo);
             else err = "未知渠道";
 
             if (string.IsNullOrEmpty(err)) Log.Write("push " + channel + " test ok");
             else Log.Write("push " + channel + " test fail: " + Ui.Shorten(err, 100));
             return err;
+        }
+
+        /// <summary>Qmsg酱会拦截 URL / IPv4 / 连续数字串；发送前先替换掉这些字符串。</summary>
+        public static string SanitizeQmsg(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return "";
+            string t = Regex.Replace(text, @"https?://\S+", "[链接]");
+            t = Regex.Replace(t, @"\b\d{1,3}(\.\d{1,3}){3}\b", "[IP]");
+            t = Regex.Replace(t, @"\d{4,}", "[数字]");
+            return t;
+        }
+
+        public static string SendQmsg(PushMessage m, string key)
+        {
+            if (string.IsNullOrEmpty(key) || key.Trim().Length == 0) return "请先填写 Qmsg 酱 Key";
+            key = key.Trim();
+            string msg = SanitizeQmsg(m.Content);
+            if (msg.Length > 1800) msg = msg.Substring(0, 1799) + "…";
+            try
+            {
+                // 同一 API Key 每 3 秒最多提交一次
+                lock (QmsgSync)
+                {
+                    double wait = 3.1 - (DateTime.UtcNow - QmsgLast).TotalSeconds;
+                    if (wait > 0 && wait <= 3.1) Thread.Sleep((int)(wait * 1000));
+                    QmsgLast = DateTime.UtcNow;
+                }
+
+                string url = "https://qmsg.zendee.cn/v3/jsend/" + Uri.EscapeDataString(key);
+                Dictionary<string, object> d = new Dictionary<string, object>();
+                d["msg"] = msg;
+                int status;
+                string body = HttpPostJson(url, Json.Stringify(d), 10000, out status);
+                Dictionary<string, object> r = Json.ParseObject(body);
+                if (r == null) return "Qmsg 酱返回不是合法 JSON（HTTP " + status + "）";
+                if (Json.Bool(r, "success", false)) return "";
+                string reason = Json.Str(r, "message");
+                if (string.IsNullOrEmpty(reason)) reason = Json.Str(r, "reason");
+                if (string.IsNullOrEmpty(reason)) reason = Json.Str(r, "msg");
+                if (string.IsNullOrEmpty(reason)) reason = "code=" + Json.Long(r, "code", -1);
+                return Ui.Shorten(reason, 120);
+            }
+            catch (Exception ex)
+            {
+                return DescribeError(ex);
+            }
         }
 
         public static string SendFeishu(PushMessage m, string webhook, string secret)
@@ -379,6 +430,14 @@ namespace ClaudeTrafficLight
                     anyEnabled = true;
                     string err = PushChannels.SendFeishu(m, s.FeishuWebhook, s.FeishuSecret);
                     LogPush("feishu", kind, err);
+                    if (string.IsNullOrEmpty(err)) return;
+                }
+                else if (ch == "qmsg")
+                {
+                    if (!s.QmsgEnabled) continue;
+                    anyEnabled = true;
+                    string err = PushChannels.SendQmsg(m, s.QmsgKey);
+                    LogPush("qmsg", kind, err);
                     if (string.IsNullOrEmpty(err)) return;
                 }
                 else if (ch == "smtp")
