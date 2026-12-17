@@ -16,6 +16,7 @@ namespace ClaudeTrafficLight
         private readonly Monitor _monitor;
         private readonly SessionList _list;
         private readonly NotifyIcon _tray;
+        private readonly ExternalNotify _external;
         private readonly Timer _poll;
         private readonly Timer _pulse;
         private Timer _saveTimer;
@@ -35,6 +36,8 @@ namespace ClaudeTrafficLight
         private SettingsForm _settingsForm;
         private bool _checkingUpdate;
         private bool _firstUpdateCheckDone;
+        private volatile bool _sessionLocked;
+        private volatile bool _suspended;
 
         private Rectangle _btnOverview, _btnSettings, _btnMin, _btnClose;
         private ToolStripMenuItem _miPrivacy;
@@ -85,6 +88,13 @@ namespace ClaudeTrafficLight
             _settings = settings;
             _monitor = monitor;
             _startHidden = startHidden;
+            _external = new ExternalNotify(settings);
+            try
+            {
+                SystemEvents.SessionSwitch += OnSessionSwitch;
+                SystemEvents.PowerModeChanged += OnPowerModeChanged;
+            }
+            catch { }
 
             Text = AppInfo.DisplayName;
             FormBorderStyle = FormBorderStyle.None;
@@ -613,6 +623,20 @@ namespace ClaudeTrafficLight
         private void HandleEvent(MonitorEvent ev)
         {
             if (ev == null || ev.Session == null) return;
+
+            // 外部通知：分层——在电脑边只弹本机气泡；不在电脑边（暂离/锁屏/休眠/屏保）才按优先级发外部。
+            // 复用三个触发类型开关；另有外部总开关；锁屏/休眠/屏保时可由 PushOnLocked 忽略总开关强制推送。
+            bool pushKind = (ev.Kind == "needs" && _settings.NotifyNeeds)
+                         || (ev.Kind == "done" && _settings.NotifyDone)
+                         || (ev.Kind == "error" && _settings.NotifyError);
+            if (pushKind)
+            {
+                bool forcedAway = IsForcedAway();
+                bool away = forcedAway || _settings.AwayMode;
+                bool externalAllowed = away && (_settings.ExternalNotify || (forcedAway && _settings.PushOnLocked));
+                if (externalAllowed) _external.Notify(ev);
+            }
+
             if (!_settings.Notify) return;
             if (ev.Kind == "needs" && !_settings.NotifyNeeds) return;
             if (ev.Kind == "done" && !_settings.NotifyDone) return;
@@ -936,7 +960,7 @@ namespace ClaudeTrafficLight
 
         // ---------- 托盘菜单 ----------
 
-        private ToolStripMenuItem _miShow, _miOverview, _miNotify, _miAutoStart;
+        private ToolStripMenuItem _miShow, _miOverview, _miNotify, _miAutoStart, _miAway;
 
         private void BuildTrayMenu()
         {
@@ -962,6 +986,14 @@ namespace ClaudeTrafficLight
             _miNotify.Click += delegate
             {
                 _settings.Notify = !_settings.Notify;
+                _settings.Save();
+                SyncMenu();
+            };
+
+            _miAway = new ToolStripMenuItem("暂离模式（不在电脑边）");
+            _miAway.Click += delegate
+            {
+                _settings.AwayMode = !_settings.AwayMode;
                 _settings.Save();
                 SyncMenu();
             };
@@ -993,6 +1025,7 @@ namespace ClaudeTrafficLight
             menu.Items.Add(_miPrivacy);
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(_miNotify);
+            menu.Items.Add(_miAway);
             menu.Items.Add(_miAutoStart);
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(repo);
@@ -1006,8 +1039,39 @@ namespace ClaudeTrafficLight
         {
             if (_miOverview != null) _miOverview.Checked = _settings.OverviewVisible;
             if (_miNotify != null) _miNotify.Checked = _settings.Notify;
+            if (_miAway != null) _miAway.Checked = _settings.AwayMode;
             if (_miAutoStart != null) _miAutoStart.Checked = _settings.AutoStart;
             if (_miPrivacy != null) _miPrivacy.Checked = _settings.PrivacyMode;
+        }
+
+        private void OnSessionSwitch(object sender, SessionSwitchEventArgs e)
+        {
+            if (e.Reason == SessionSwitchReason.SessionLock || e.Reason == SessionSwitchReason.SessionLogoff)
+                _sessionLocked = true;
+            else if (e.Reason == SessionSwitchReason.SessionUnlock || e.Reason == SessionSwitchReason.SessionLogon)
+                _sessionLocked = false;
+            else
+                return;
+            Log.Write("session " + e.Reason + " away=" + IsAway());
+        }
+
+        private void OnPowerModeChanged(object sender, PowerModeChangedEventArgs e)
+        {
+            if (e.Mode == PowerModes.Suspend) _suspended = true;
+            else if (e.Mode == PowerModes.Resume) _suspended = false;
+            else return;
+            Log.Write("power " + e.Mode + " away=" + IsAway());
+        }
+
+        private bool IsForcedAway()
+        {
+            if (_sessionLocked || _suspended) return true;
+            return Win32.IsScreenSaverRunning();
+        }
+
+        private bool IsAway()
+        {
+            return IsForcedAway() || _settings.AwayMode;
         }
 
         // ---------- 设置 ----------
@@ -1245,6 +1309,9 @@ namespace ClaudeTrafficLight
             }
             catch { }
 
+            try { SystemEvents.SessionSwitch -= OnSessionSwitch; } catch { }
+            try { SystemEvents.PowerModeChanged -= OnPowerModeChanged; } catch { }
+            try { _external.Dispose(); } catch { }
             try { _tray.Visible = false; _tray.Dispose(); } catch { }
             base.OnFormClosing(e);
         }

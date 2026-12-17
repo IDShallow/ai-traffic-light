@@ -148,6 +148,60 @@ namespace ClaudeTrafficLight
         /// <summary>界面缩放百分比：0 = 跟随系统；100/125/150/175/200。</summary>
         public int UiScalePercent;
 
+        // ---- 外部通知（PushPlus / 飞书 / SMTP）----
+        /// <summary>外部推送总开关（离开电脑也能收到提醒）。默认关闭。</summary>
+        public bool ExternalNotify;
+        /// <summary>外发内容级别：1 仅状态 / 2 +标题·项目 / 3 +摘要 / 4 +问题与选项·最后提问。隐私模式强制按 1。</summary>
+        public int ExternalDetail = 2;
+        public bool PushPlusEnabled;
+        public string PushPlusToken = "";
+        public bool FeishuEnabled;
+        public string FeishuWebhook = "";
+        public string FeishuSecret = "";
+        public bool SmtpEnabled;
+        public string SmtpHost = "";
+        public int SmtpPort = 587;
+        public string SmtpUser = "";
+        public string SmtpPass = "";
+        public string SmtpFrom = "";
+        public string SmtpTo = "";
+        /// <summary>暂离模式：用户手动标记「不在电脑边」（外部推送只在不在电脑边时发送）。</summary>
+        public bool AwayMode;
+        /// <summary>锁屏/休眠/屏保时自动推送（即使外部推送总开关关闭）。</summary>
+        public bool PushOnLocked;
+        /// <summary>外部渠道优先级顺序（"pushplus" / "feishu" / "smtp"）：依次尝试，成功即停。</summary>
+        public string[] ChannelOrder = DefaultChannelOrder();
+
+        public static string[] DefaultChannelOrder()
+        {
+            return new string[] { "pushplus", "feishu", "smtp" };
+        }
+
+        public static string[] NormalizeChannelOrder(string[] input)
+        {
+            string[] defaults = DefaultChannelOrder();
+            List<string> list = new List<string>();
+            if (input != null)
+            {
+                for (int i = 0; i < input.Length; i++)
+                {
+                    string k = (input[i] ?? "").Trim().ToLowerInvariant();
+                    if (!IsChannelKey(k) || list.Contains(k)) continue;
+                    list.Add(k);
+                }
+            }
+            for (int i = 0; i < defaults.Length; i++)
+            {
+                if (!list.Contains(defaults[i])) list.Add(defaults[i]);
+            }
+            return list.ToArray();
+        }
+
+        public static bool IsChannelKey(string key)
+        {
+            return key == "pushplus" || key == "feishu" || key == "smtp";
+        }
+
         public bool IsMuted(SessionInfo s)
         {
             if (s == null || string.IsNullOrEmpty(s.SessionId) || MutedSessions == null) return false;
@@ -190,44 +244,70 @@ namespace ClaudeTrafficLight
                 object raw = Ser.DeserializeObject(text);
                 Dictionary<string, object> d = raw as System.Collections.Generic.Dictionary<string, object>;
                 if (d == null) return s;
-
-                s.MainPos = Ints(d, "mainPos");
-                s.MainSize = Ints(d, "mainSize");
-                s.MainDpi = (int)Json.Long(d, "mainDpi", s.MainDpi);
-                s.OverviewPos = Ints(d, "overviewPos");
-                s.TopMost = Json.Bool(d, "topMost", s.TopMost);
-                s.OverviewVisible = Json.Bool(d, "overviewVisible", s.OverviewVisible);
-                s.Notify = Json.Bool(d, "notify", s.Notify);
-                s.Sound = Json.Bool(d, "sound", s.Sound);
-                s.NotifyNeeds = Json.Bool(d, "notifyNeeds", s.NotifyNeeds);
-                s.NotifyDone = Json.Bool(d, "notifyDone", s.NotifyDone);
-                s.NotifyError = Json.Bool(d, "notifyError", s.NotifyError);
-                s.AutoStart = Json.Bool(d, "autoStart", s.AutoStart);
-                s.ShowOffline = Json.Bool(d, "showOffline", s.ShowOffline);
-                s.SortByState = Json.Bool(d, "sortByState", s.SortByState);
-                s.HooksEnabled = Json.Bool(d, "hooksEnabled", s.HooksEnabled);
-                s.PrivacyMode = Json.Bool(d, "privacyMode", s.PrivacyMode);
-                s.MonitorClaude = Json.Bool(d, "monitorClaude", s.MonitorClaude);
-                s.MonitorCodex = Json.Bool(d, "monitorCodex", s.MonitorCodex);
-                s.MonitorDsh = Json.Bool(d, "monitorDsh", s.MonitorDsh);
-                s.HideAfterJump = Json.Bool(d, "hideAfterJump", s.HideAfterJump);
-                s.JumpHideHintShown = Json.Bool(d, "jumpHideHintShown", s.JumpHideHintShown);
-                s.AutoCheckUpdate = Json.Bool(d, "autoCheckUpdate", s.AutoCheckUpdate);
-                s.UpdateCheckHours = (int)Json.Long(d, "updateCheckHours", s.UpdateCheckHours);
-                if (s.UpdateCheckHours < 1 || s.UpdateCheckHours > 24) s.UpdateCheckHours = 6;
-                s.MutedSessions = Strings(d, "mutedSessions");
-                s.UiScalePercent = (int)Json.Long(d, "uiScalePercent", s.UiScalePercent);
-                if (s.UiScalePercent != 0 && s.UiScalePercent != 100 && s.UiScalePercent != 125 &&
-                    s.UiScalePercent != 150 && s.UiScalePercent != 175 && s.UiScalePercent != 200)
-                    s.UiScalePercent = 0;
-                s.Opacity = Number(d, "opacity", s.Opacity);
-                s.StartMinimized = Json.Bool(d, "startMinimized", s.StartMinimized);
+                s.ApplyDictionary(d);
             }
             catch
             {
                 // 配置坏了就用默认值，不影响运行
             }
             return s;
+        }
+
+        /// <summary>把配置字典应用到当前对象（缺失字段保持默认值）。Load 与配置导入共用。</summary>
+        public void ApplyDictionary(Dictionary<string, object> d)
+        {
+            if (d == null) return;
+            MainPos = Ints(d, "mainPos") ?? MainPos;
+            MainSize = Ints(d, "mainSize") ?? MainSize;
+            MainDpi = (int)Json.Long(d, "mainDpi", MainDpi);
+            OverviewPos = Ints(d, "overviewPos") ?? OverviewPos;
+            TopMost = Json.Bool(d, "topMost", TopMost);
+            OverviewVisible = Json.Bool(d, "overviewVisible", OverviewVisible);
+            Notify = Json.Bool(d, "notify", Notify);
+            Sound = Json.Bool(d, "sound", Sound);
+            NotifyNeeds = Json.Bool(d, "notifyNeeds", NotifyNeeds);
+            NotifyDone = Json.Bool(d, "notifyDone", NotifyDone);
+            NotifyError = Json.Bool(d, "notifyError", NotifyError);
+            AutoStart = Json.Bool(d, "autoStart", AutoStart);
+            ShowOffline = Json.Bool(d, "showOffline", ShowOffline);
+            SortByState = Json.Bool(d, "sortByState", SortByState);
+            HooksEnabled = Json.Bool(d, "hooksEnabled", HooksEnabled);
+            PrivacyMode = Json.Bool(d, "privacyMode", PrivacyMode);
+            MonitorClaude = Json.Bool(d, "monitorClaude", MonitorClaude);
+            MonitorCodex = Json.Bool(d, "monitorCodex", MonitorCodex);
+            MonitorDsh = Json.Bool(d, "monitorDsh", MonitorDsh);
+            HideAfterJump = Json.Bool(d, "hideAfterJump", HideAfterJump);
+            JumpHideHintShown = Json.Bool(d, "jumpHideHintShown", JumpHideHintShown);
+            AutoCheckUpdate = Json.Bool(d, "autoCheckUpdate", AutoCheckUpdate);
+            UpdateCheckHours = (int)Json.Long(d, "updateCheckHours", UpdateCheckHours);
+            if (UpdateCheckHours < 1 || UpdateCheckHours > 24) UpdateCheckHours = 6;
+            MutedSessions = Strings(d, "mutedSessions");
+            UiScalePercent = (int)Json.Long(d, "uiScalePercent", UiScalePercent);
+            if (UiScalePercent != 0 && UiScalePercent != 100 && UiScalePercent != 125 &&
+                UiScalePercent != 150 && UiScalePercent != 175 && UiScalePercent != 200)
+                UiScalePercent = 0;
+            Opacity = Number(d, "opacity", Opacity);
+            StartMinimized = Json.Bool(d, "startMinimized", StartMinimized);
+
+            ExternalNotify = Json.Bool(d, "externalNotify", ExternalNotify);
+            ExternalDetail = (int)Json.Long(d, "externalDetail", ExternalDetail);
+            if (ExternalDetail < 1 || ExternalDetail > 4) ExternalDetail = 2;
+            PushPlusEnabled = Json.Bool(d, "pushPlusEnabled", PushPlusEnabled);
+            PushPlusToken = Json.Str(d, "pushPlusToken");
+            FeishuEnabled = Json.Bool(d, "feishuEnabled", FeishuEnabled);
+            FeishuWebhook = Json.Str(d, "feishuWebhook");
+            FeishuSecret = Json.Str(d, "feishuSecret");
+            SmtpEnabled = Json.Bool(d, "smtpEnabled", SmtpEnabled);
+            SmtpHost = Json.Str(d, "smtpHost");
+            SmtpPort = (int)Json.Long(d, "smtpPort", SmtpPort);
+            if (SmtpPort < 1 || SmtpPort > 65535) SmtpPort = 587;
+            SmtpUser = Json.Str(d, "smtpUser");
+            SmtpPass = Json.Str(d, "smtpPass");
+            SmtpFrom = Json.Str(d, "smtpFrom");
+            SmtpTo = Json.Str(d, "smtpTo");
+            AwayMode = Json.Bool(d, "awayMode", AwayMode);
+            PushOnLocked = Json.Bool(d, "pushOnLocked", PushOnLocked);
+            if (d.ContainsKey("channelOrder")) ChannelOrder = NormalizeChannelOrder(Strings(d, "channelOrder"));
         }
 
         private static double Number(Dictionary<string, object> d, string key, double def)
@@ -265,40 +345,109 @@ namespace ClaudeTrafficLight
             return list.ToArray();
         }
 
+        public Dictionary<string, object> ToDictionary(bool includeLocal)
+        {
+            System.Collections.Generic.Dictionary<string, object> d =
+                new System.Collections.Generic.Dictionary<string, object>();
+            if (includeLocal)
+            {
+                d["mainPos"] = MainPos;
+                d["mainSize"] = MainSize;
+                d["mainDpi"] = MainDpi;
+                d["overviewPos"] = OverviewPos;
+                d["overviewVisible"] = OverviewVisible;
+                d["jumpHideHintShown"] = JumpHideHintShown;
+                d["hooksEnabled"] = HooksEnabled;
+            }
+            d["topMost"] = TopMost;
+            d["notify"] = Notify;
+            d["sound"] = Sound;
+            d["notifyNeeds"] = NotifyNeeds;
+            d["notifyDone"] = NotifyDone;
+            d["notifyError"] = NotifyError;
+            d["autoStart"] = AutoStart;
+            d["showOffline"] = ShowOffline;
+            d["sortByState"] = SortByState;
+            d["privacyMode"] = PrivacyMode;
+            d["monitorClaude"] = MonitorClaude;
+            d["monitorCodex"] = MonitorCodex;
+            d["monitorDsh"] = MonitorDsh;
+            d["hideAfterJump"] = HideAfterJump;
+            d["autoCheckUpdate"] = AutoCheckUpdate;
+            d["updateCheckHours"] = UpdateCheckHours;
+            d["mutedSessions"] = MutedSessions;
+            d["uiScalePercent"] = UiScalePercent;
+            d["opacity"] = Opacity;
+            d["startMinimized"] = StartMinimized;
+            d["externalNotify"] = ExternalNotify;
+            d["externalDetail"] = ExternalDetail;
+            d["pushPlusEnabled"] = PushPlusEnabled;
+            d["pushPlusToken"] = PushPlusToken ?? "";
+            d["feishuEnabled"] = FeishuEnabled;
+            d["feishuWebhook"] = FeishuWebhook ?? "";
+            d["feishuSecret"] = FeishuSecret ?? "";
+            d["smtpEnabled"] = SmtpEnabled;
+            d["smtpHost"] = SmtpHost ?? "";
+            d["smtpPort"] = SmtpPort;
+            d["smtpUser"] = SmtpUser ?? "";
+            d["smtpPass"] = SmtpPass ?? "";
+            d["smtpFrom"] = SmtpFrom ?? "";
+            d["smtpTo"] = SmtpTo ?? "";
+            d["awayMode"] = AwayMode;
+            d["pushOnLocked"] = PushOnLocked;
+            d["channelOrder"] = NormalizeChannelOrder(ChannelOrder);
+            return d;
+        }
+
+        /// <summary>导入配置用：拷入可移植字段，保留本机窗口位置/尺寸/hooks 等本机状态。</summary>
+        public void CopyPortableFrom(AppSettings o)
+        {
+            if (o == null) return;
+            TopMost = o.TopMost;
+            Notify = o.Notify;
+            Sound = o.Sound;
+            NotifyNeeds = o.NotifyNeeds;
+            NotifyDone = o.NotifyDone;
+            NotifyError = o.NotifyError;
+            AutoStart = o.AutoStart;
+            ShowOffline = o.ShowOffline;
+            SortByState = o.SortByState;
+            PrivacyMode = o.PrivacyMode;
+            MonitorClaude = o.MonitorClaude;
+            MonitorCodex = o.MonitorCodex;
+            MonitorDsh = o.MonitorDsh;
+            HideAfterJump = o.HideAfterJump;
+            AutoCheckUpdate = o.AutoCheckUpdate;
+            UpdateCheckHours = o.UpdateCheckHours;
+            MutedSessions = o.MutedSessions != null ? (string[])o.MutedSessions.Clone() : new string[0];
+            UiScalePercent = o.UiScalePercent;
+            Opacity = o.Opacity;
+            StartMinimized = o.StartMinimized;
+            ExternalNotify = o.ExternalNotify;
+            ExternalDetail = o.ExternalDetail;
+            PushPlusEnabled = o.PushPlusEnabled;
+            PushPlusToken = o.PushPlusToken ?? "";
+            FeishuEnabled = o.FeishuEnabled;
+            FeishuWebhook = o.FeishuWebhook ?? "";
+            FeishuSecret = o.FeishuSecret ?? "";
+            SmtpEnabled = o.SmtpEnabled;
+            SmtpHost = o.SmtpHost ?? "";
+            SmtpPort = o.SmtpPort;
+            SmtpUser = o.SmtpUser ?? "";
+            SmtpPass = o.SmtpPass ?? "";
+            SmtpFrom = o.SmtpFrom ?? "";
+            SmtpTo = o.SmtpTo ?? "";
+            AwayMode = o.AwayMode;
+            PushOnLocked = o.PushOnLocked;
+            ChannelOrder = NormalizeChannelOrder(o.ChannelOrder);
+        }
+
         public void Save()
         {
             try
             {
                 Directory.CreateDirectory(Paths.AppData);
-                System.Collections.Generic.Dictionary<string, object> d =
-                    new System.Collections.Generic.Dictionary<string, object>();
-                d["mainPos"] = MainPos;
-                d["mainSize"] = MainSize;
-                d["mainDpi"] = MainDpi;
-                d["overviewPos"] = OverviewPos;
-                d["topMost"] = TopMost;
-                d["overviewVisible"] = OverviewVisible;
-                d["notify"] = Notify;
-                d["sound"] = Sound;
-                d["notifyNeeds"] = NotifyNeeds;
-                d["notifyDone"] = NotifyDone;
-                d["notifyError"] = NotifyError;
-                d["autoStart"] = AutoStart;
-                d["showOffline"] = ShowOffline;
-                d["sortByState"] = SortByState;
-                d["hooksEnabled"] = HooksEnabled;
-                d["privacyMode"] = PrivacyMode;
-                d["monitorClaude"] = MonitorClaude;
-                d["monitorCodex"] = MonitorCodex;
-                d["monitorDsh"] = MonitorDsh;
-                d["hideAfterJump"] = HideAfterJump;
-                d["jumpHideHintShown"] = JumpHideHintShown;
-                d["autoCheckUpdate"] = AutoCheckUpdate;
-                d["updateCheckHours"] = UpdateCheckHours;
-                d["mutedSessions"] = MutedSessions;
-                d["uiScalePercent"] = UiScalePercent;
-                d["opacity"] = Opacity;
-                d["startMinimized"] = StartMinimized;
+                Dictionary<string, object> d = ToDictionary(true);
                 File.WriteAllText(Paths.SettingsFile, Json.Pretty(d), new System.Text.UTF8Encoding(false));
             }
             catch

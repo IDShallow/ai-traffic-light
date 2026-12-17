@@ -62,6 +62,21 @@ namespace ClaudeTrafficLight
         [DllImport("user32.dll")]
         public static extern bool SetForegroundWindow(IntPtr hWnd);
 
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool SystemParametersInfo(uint uiAction, uint uiParam, ref int pvParam, uint fWinIni);
+
+        /// <summary>屏幕保护程序是否正在运行（SPI_GETSCREENSAVERRUNNING）。</summary>
+        public static bool IsScreenSaverRunning()
+        {
+            try
+            {
+                int running = 0;
+                if (SystemParametersInfo(0x0072, 0, ref running, 0)) return running != 0;
+            }
+            catch { }
+            return false;
+        }
+
         [DllImport("user32.dll")]
         public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
 

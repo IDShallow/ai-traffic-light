@@ -20,7 +20,8 @@
 
 ## 项目状态
 
-当前版本 **v0.5.8**（2026-10-29）：Claude Code / Codex / DeepSeek Harness 多来源监控，
+当前版本 **v0.6.0**（2026-12-17）：Claude Code / Codex / DeepSeek Harness 多来源监控，
+新增外部通知（PushPlus / 飞书 / SMTP，分级内容 + 优先级降级 + 配置导出导入），
 含安装包、覆盖升级、软件内更新、隐私模式与 GitHub Actions 自动发布。
 最新下载见 [Releases](../../releases)。
 
@@ -48,6 +49,9 @@
   设置页内容可滚动，小屏幕上也能完整操作。
 - **提醒**：进入「需要你回答 / 已完成 / 出错」时弹托盘气泡 + 提示音；只在状态跳变时提醒，
   点气泡直接打开并选中该会话。
+- **外部通知（可选）**：不在电脑边时可按优先级把状态变化推送到 **PushPlus（微信）/ 飞书群机器人 / SMTP 邮件**；
+  4 级内容分级（隐私模式强制只发「仅状态」）；「暂离模式」手动开关 + 锁屏/休眠/屏保自动识别；
+  可选择锁屏/休眠/屏保时即使关闭总开关也推送。配置可导出 / 导入，方便换电脑。
 - **隐私模式**：隐藏对话标题、项目名、提问、回复、目录和通知文案，只保留状态。
 - **托盘常驻**：关闭窗口只是收进托盘；双击托盘图标再打开。
 - **开机自启**：安装器可勾选，设置里也能随时开关。
@@ -108,6 +112,28 @@
 
 隐私模式是**显示层**开关：程序仍然在本地读取会话状态，但**不联网、不上传**。
 
+### 外部通知（可选）
+
+默认只在电脑边弹本机托盘气泡；不在电脑边时可通过外部渠道提醒。在「设置 → 外部通知」里配置：
+
+- **外部推送**总开关；**暂离模式**（手动标记不在电脑边）；**锁屏/休眠/屏保时自动推送（即使总开关关闭）**。
+- **内容级别**（1~4）：仅状态 / 标准（+标题·项目）/ 详细（+摘要）/ 完整（+问题与选项·最后提问）；
+  隐私模式开启时强制只发送「仅状态」。
+- **渠道与优先级**：PushPlus（微信，填 Token）、飞书群机器人（填 Webhook，建议开启签名校验并填密钥）、
+  SMTP 邮件（服务器 / 端口 / 账号 / 授权码 / 收件人；465=SSL，587=STARTTLS）。
+  勾选启用的渠道，用「上移 / 下移」调整优先级；发送时按优先级依次尝试，成功即停，
+  失败/超时自动降级到下一个渠道。每个渠道都有「发送测试」按钮。
+- **触发类型**复用「需要你回答 / 完成 / 出错」三个提示开关。
+- 外发内容会经过 PushPlus / 飞书 / 你的邮箱服务商；密钥只保存在本机设置文件，不写入日志。
+
+### 配置导出 / 导入
+
+「设置」底部的「导出配置… / 导入配置…」可把可移植设置（通知渠道、密钥、优先级、监控来源、
+隐私等）导出为 JSON，在另一台电脑导入。窗口位置/尺寸、钩子状态等本机状态不会被覆盖；
+导入前会自动备份当前 `settings.json`。
+
+⚠ 导出的配置文件包含明文 Token / Webhook / 签名密钥 / SMTP 授权码，请妥善保管。
+
 ## 检查更新
 
 「设置 → 当前版本 → 检查更新」会读取更新源清单，发现新版本后依次：
@@ -150,9 +176,10 @@
 | `%USERPROFILE%\.codex\sessions\**\rollout-*.jsonl` + `session_index.jsonl` + `state_*.sqlite` / `thread_history_*.sqlite` | Codex：会话状态、标题、最后提问/回复 |
 | `%USERPROFILE%\.dsh\storages\session_projcache\sessions\*.json` | DSH：状态、标题、最后一轮问答 |
 
-- **无遥测、无账号、无云端**；网络请求只有检查更新：启动后 5 秒一次、之后按设置的间隔
+- **无遥测、无账号、无云端**；默认网络请求只有检查更新：启动后 5 秒一次、之后按设置的间隔
   （1/3/6/12/24 小时，默认 6；可在设置里关闭「自动检查更新」），以及手动点「检查更新」时的
-  更新源请求。
+  更新源请求。开启外部通知后，状态变化会按你的配置发往 PushPlus / 飞书 / 你填写的 SMTP 服务器，
+  内容受「内容级别」与隐私模式控制。
 - 设置存放在 `%APPDATA%\ClaudeTrafficLight`，日志在 `%LOCALAPPDATA%\ClaudeTrafficLight`。
 - 本项目与 Anthropic 无关；「Claude」是 Anthropic, PBC 的商标。
 
@@ -167,6 +194,10 @@
 - 快捷回答目前只适用于 Claude Code（VSCode）：点选项会预填到输入框，发送仍由用户按 Enter；
   Codex / DSH 提供「复制选项 + 跳到会话」。
 - 托盘气泡是否显示为通知中心消息，取决于 Windows 通知设置。
+- 外部通知需要本机联网；系统真正进入睡眠时本机进程暂停，睡眠期间不会产生或推送通知
+  （锁屏、屏保、睡眠前后的监听仍按规则处理）。
+- PushPlus / 飞书有各自的频率与用量限制；SMTP 发信取决于邮箱服务商（QQ/163 需填授权码，
+  邮件可能被判为垃圾邮件）。多个渠道按优先级降级，失败时只记日志不弹窗。
 - 界面语言目前为中文。
 
 ## 构建
@@ -229,6 +260,12 @@ traffic light. (The window title is “AI 状态红绿灯” because it now cove
   currently focus their host window.
 - A compact overview window with one tile per session.
 - Tray balloon + sound when a session needs input, finishes, or fails; click to jump.
+- **External notifications (optional)**: when you are away (manual away mode, or screen
+  locked / screensaver / suspended), push state changes to PushPlus (WeChat), Feishu group
+  bot webhook, or SMTP email. Configurable content level (1–4; privacy mode forces minimal
+  status only), per-channel enable switches, reorderable priority with automatic failover
+  (first success stops), optional override for locked/suspended even when the master switch
+  is off, and config export/import across computers.
 - **Privacy mode**: hides conversation titles, prompts, replies, paths and notification
   text, leaving only statuses (aliases look like `Claude 1`, `Codex 1`, `DSH 1`).
 - Tray icon, optional start-at-login, installer with in-place upgrades and in-app updates.
@@ -262,8 +299,11 @@ one-click removal) to catch the exact moments a session starts waiting, finishes
 
 ### Privacy
 
-No telemetry, no accounts, no cloud. The only network request is the update check you
-trigger yourself. Privacy mode only affects display; data never leaves the machine.
+No telemetry, no accounts, no cloud. By default the only network request is the update
+check you trigger yourself. If you enable external notifications, state changes are sent
+to the PushPlus / Feishu / SMTP endpoints you configure, limited by the content level and
+privacy mode. Privacy mode only affects display on the local machine; without external
+notifications enabled, data never leaves the machine.
 
 ### Build
 

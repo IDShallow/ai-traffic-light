@@ -12,11 +12,14 @@ namespace ClaudeTrafficLight
     internal sealed class SettingsForm : Form
     {
         private readonly AppSettings _settings;
-        private readonly CheckBox[] _checks = new CheckBox[15];
+        private readonly CheckBox[] _checks = new CheckBox[21];
         private Label _hookStatus;
         private Button _hookBtn;
         private Label _updateStatus;
         private Button _updateBtn;
+        private Label _pushPlusStatus;
+        private Label _feishuStatus;
+        private Label _smtpStatus;
         private Rectangle _btnClose;
         private bool _hotClose;
         private float _scale = 1f;
@@ -373,11 +376,207 @@ namespace ClaudeTrafficLight
                 delegate { _settings.MonitorCodex = _checks[13].Checked; Save(); });
             _checks[14] = AddCheck("DeepSeek Harness", x + Px(186), y, _settings.MonitorDsh,
                 delegate { _settings.MonitorDsh = _checks[14].Checked; Save(); });
+            y += Px(34);
 
+            // ---- 外部通知（PushPlus / 飞书 / SMTP）----
+            Label extTitle = new Label();
+            extTitle.Text = "外部通知";
+            extTitle.AutoSize = true;
+            extTitle.Font = _fonts.F95B;
+            extTitle.ForeColor = Ui.Text;
+            extTitle.BackColor = Ui.Bg;
+            extTitle.Location = new Point(x, y);
+            _scroll.Controls.Add(extTitle);
+            y += Px(26);
+
+            _checks[15] = AddCheck("外部推送（离开电脑也能收到提醒）", x, y, _settings.ExternalNotify,
+                delegate { _settings.ExternalNotify = _checks[15].Checked; Save(); });
+            y += Px(28);
+
+            _checks[19] = AddCheck("暂离模式（手动标记不在电脑边）", x, y, _settings.AwayMode,
+                delegate { _settings.AwayMode = _checks[19].Checked; Save(); });
+            y += Px(28);
+
+            _checks[20] = AddCheck("锁屏/休眠/屏保时自动推送（即使总开关关闭）", x, y, _settings.PushOnLocked,
+                delegate { _settings.PushOnLocked = _checks[20].Checked; Save(); });
+            y += Px(28);
+
+            AddHint("在电脑边只弹本机气泡；暂离/锁屏/休眠/屏保时按优先级发外部", x + Px(22), y);
+            y += Px(24);
+
+            Label priLabel = new Label();
+            priLabel.Text = "渠道优先级（从上到下依次尝试，成功即停）";
+            priLabel.AutoSize = true;
+            priLabel.Font = _fonts.F85;
+            priLabel.ForeColor = Ui.Text;
+            priLabel.BackColor = Ui.Bg;
+            priLabel.Location = new Point(x, y);
+            _scroll.Controls.Add(priLabel);
+            y += Px(24);
+
+            ListBox priList = new ListBox();
+            priList.Font = _fonts.F75;
+            priList.BackColor = Ui.Bg2;
+            priList.ForeColor = Ui.Text;
+            priList.BorderStyle = BorderStyle.FixedSingle;
+            priList.IntegralHeight = false;
+            priList.Location = new Point(x, y);
+            priList.Size = new Size(Px(250), Px(56));
+            _scroll.Controls.Add(priList);
+            RefreshPriorityList(priList, 0);
+
+            Button priUp = AddInlineButton("上移", x + Px(260), y, Px(72), Px(26));
+            priUp.Click += delegate
+            {
+                int i = priList.SelectedIndex;
+                if (i <= 0) return;
+                SwapChannel(i, i - 1);
+                RefreshPriorityList(priList, i - 1);
+            };
+            Button priDown = AddInlineButton("下移", x + Px(260), y + Px(30), Px(72), Px(26));
+            priDown.Click += delegate
+            {
+                int i = priList.SelectedIndex;
+                string[] order = AppSettings.NormalizeChannelOrder(_settings.ChannelOrder);
+                if (i < 0 || i >= order.Length - 1) return;
+                SwapChannel(i, i + 1);
+                RefreshPriorityList(priList, i + 1);
+            };
+            y += Px(60);
+
+            Label levelLabel = new Label();
+            levelLabel.Text = "内容级别";
+            levelLabel.AutoSize = true;
+            levelLabel.Font = _fonts.F85;
+            levelLabel.ForeColor = Ui.Text;
+            levelLabel.BackColor = Ui.Bg;
+            levelLabel.Location = new Point(x, y + Px(3));
+            _scroll.Controls.Add(levelLabel);
+
+            ComboBox levelCombo = new ComboBox();
+            levelCombo.DropDownStyle = ComboBoxStyle.DropDownList;
+            levelCombo.FlatStyle = FlatStyle.Flat;
+            levelCombo.Font = _fonts.F75;
+            levelCombo.BackColor = Ui.Bg2;
+            levelCombo.ForeColor = Ui.Text;
+            levelCombo.Items.AddRange(new object[]
+            {
+                "仅状态", "标准（+标题·项目）", "详细（+摘要）", "完整（+问题与选项）"
+            });
+            int lv = _settings.ExternalDetail;
+            if (lv < 1 || lv > 4) lv = 2;
+            levelCombo.SelectedIndex = lv - 1;
+            levelCombo.Location = new Point(x + Px(72), y - Px(2));
+            levelCombo.Width = Px(170);
+            levelCombo.SelectedIndexChanged += delegate
+            {
+                int i = levelCombo.SelectedIndex;
+                if (i < 0 || i >= 4) return;
+                _settings.ExternalDetail = i + 1;
+                Save();
+            };
+            _scroll.Controls.Add(levelCombo);
+            y += Px(28);
+
+            AddHint("开启隐私模式时，外发内容强制只发送「仅状态」", x + Px(22), y);
+            y += Px(22);
+
+            // PushPlus
+            _checks[16] = AddCheck("PushPlus（微信）", x, y, _settings.PushPlusEnabled,
+                delegate { _settings.PushPlusEnabled = _checks[16].Checked; Save(); });
+            Button ppTest = AddSmallButton("发送测试", y - Px(3));
+            ppTest.Click += delegate { StartChannelTest("pushplus", ppTest, _pushPlusStatus); };
+            y += Px(30);
+
+            AddFieldLabel("Token", x, y + Px(3));
+            TextBox ppToken = AddTextBox(_settings.PushPlusToken, x + Px(56), y,
+                ClientSize.Width - Px(24) - (x + Px(56)), true);
+            ppToken.TextChanged += delegate { _settings.PushPlusToken = ppToken.Text.Trim(); Save(); };
+            y += Px(28);
+            AddHint("在 pushplus.plus 微信扫码获取 Token", x + Px(56), y);
+            y += Px(22);
+            _pushPlusStatus = AddStatusLabel(x, y);
+            y += Px(30);
+
+            // 飞书
+            _checks[17] = AddCheck("飞书群机器人", x, y, _settings.FeishuEnabled,
+                delegate { _settings.FeishuEnabled = _checks[17].Checked; Save(); });
+            Button fsTest = AddSmallButton("发送测试", y - Px(3));
+            fsTest.Click += delegate { StartChannelTest("feishu", fsTest, _feishuStatus); };
+            y += Px(30);
+
+            AddFieldLabel("Webhook", x, y + Px(3));
+            TextBox fsWebhook = AddTextBox(_settings.FeishuWebhook, x + Px(72), y,
+                ClientSize.Width - Px(24) - (x + Px(72)), false);
+            fsWebhook.TextChanged += delegate { _settings.FeishuWebhook = fsWebhook.Text.Trim(); Save(); };
+            y += Px(28);
+
+            AddFieldLabel("签名密钥", x, y + Px(3));
+            TextBox fsSecret = AddTextBox(_settings.FeishuSecret, x + Px(72), y,
+                ClientSize.Width - Px(24) - (x + Px(72)), true);
+            fsSecret.TextChanged += delegate { _settings.FeishuSecret = fsSecret.Text.Trim(); Save(); };
+            y += Px(28);
+            AddHint("密钥可留空；建议在飞书机器人安全设置里开启「签名校验」", x + Px(72), y);
+            y += Px(22);
+            _feishuStatus = AddStatusLabel(x, y);
+            y += Px(30);
+
+            // SMTP
+            _checks[18] = AddCheck("SMTP 邮件", x, y, _settings.SmtpEnabled,
+                delegate { _settings.SmtpEnabled = _checks[18].Checked; Save(); });
+            Button smtpTest = AddSmallButton("发送测试", y - Px(3));
+            smtpTest.Click += delegate { StartChannelTest("smtp", smtpTest, _smtpStatus); };
+            y += Px(30);
+
+            int sx = x + Px(80);
+            AddFieldLabel("服务器", x, y + Px(3));
+            TextBox smtpH = AddTextBox(_settings.SmtpHost, sx, y, Px(186), false);
+            smtpH.TextChanged += delegate { _settings.SmtpHost = smtpH.Text.Trim(); Save(); };
+            AddFieldLabel("端口", sx + Px(196), y + Px(3));
+            TextBox smtpPort = AddTextBox(_settings.SmtpPort.ToString(), sx + Px(230), y, Px(58), false);
+            smtpPort.TextChanged += delegate
+            {
+                int p;
+                if (int.TryParse(smtpPort.Text.Trim(), out p) && p >= 1 && p <= 65535)
+                {
+                    _settings.SmtpPort = p;
+                    Save();
+                }
+            };
+            y += Px(28);
+
+            int sw = ClientSize.Width - Px(24) - sx;
+            AddFieldLabel("账号", x, y + Px(3));
+            TextBox smtpUser = AddTextBox(_settings.SmtpUser, sx, y, sw, false);
+            smtpUser.TextChanged += delegate { _settings.SmtpUser = smtpUser.Text.Trim(); Save(); };
+            y += Px(28);
+
+            AddFieldLabel("密码/授权码", x, y + Px(3));
+            TextBox smtpPass = AddTextBox(_settings.SmtpPass, sx, y, sw, true);
+            smtpPass.TextChanged += delegate { _settings.SmtpPass = smtpPass.Text.Trim(); Save(); };
+            y += Px(28);
+
+            AddFieldLabel("发件人(可空)", x, y + Px(3));
+            TextBox smtpFrom = AddTextBox(_settings.SmtpFrom, sx, y, sw, false);
+            smtpFrom.TextChanged += delegate { _settings.SmtpFrom = smtpFrom.Text.Trim(); Save(); };
+            y += Px(28);
+
+            AddFieldLabel("收件人", x, y + Px(3));
+            TextBox smtpTo = AddTextBox(_settings.SmtpTo, sx, y, sw, false);
+            smtpTo.TextChanged += delegate { _settings.SmtpTo = smtpTo.Text.Trim(); Save(); };
+            y += Px(28);
+
+            AddHint("QQ/163 填授权码；465=SSL / 587=STARTTLS", sx, y);
+            y += Px(22);
+            _smtpStatus = AddStatusLabel(x, y);
+            y += Px(34);
+
+            // 底部按钮跟随内容高度（内容超过一屏时由滚动面板兜住）
+            int footerY = y;
             Button openDir = new Button();
             openDir.Text = "打开配置目录";
             openDir.Size = new Size(Px(110), Px(30));
-            openDir.Location = new Point(x, Px(870) - HeaderH - Px(50));
+            openDir.Location = new Point(x, footerY);
             openDir.FlatStyle = FlatStyle.Flat;
             openDir.FlatAppearance.BorderColor = Ui.Line;
             openDir.BackColor = Ui.Bg3;
@@ -393,10 +592,15 @@ namespace ClaudeTrafficLight
             };
             _scroll.Controls.Add(openDir);
 
+            Button exportBtn = AddInlineButton("导出配置…", x + Px(118), footerY, Px(86), Px(30));
+            exportBtn.Click += delegate { ExportConfig(); };
+            Button importBtn = AddInlineButton("导入配置…", x + Px(212), footerY, Px(86), Px(30));
+            importBtn.Click += delegate { ImportConfig(); };
+
             Button close = new Button();
             close.Text = "关闭";
             close.Size = new Size(Px(86), Px(30));
-            close.Location = new Point(ClientSize.Width - Px(24) - close.Width, Px(870) - HeaderH - Px(50));
+            close.Location = new Point(ClientSize.Width - Px(24) - close.Width, footerY);
             close.FlatStyle = FlatStyle.Flat;
             close.FlatAppearance.BorderColor = Ui.Line;
             close.BackColor = Ui.Bg3;
@@ -404,8 +608,246 @@ namespace ClaudeTrafficLight
             close.Click += delegate { Close(); };
             _scroll.Controls.Add(close);
 
+            _scroll.AutoScrollMinSize = new Size(0, footerY + Px(30) + Px(20));
+
             UpdateHookStatus();
             ApplyPendingUpdate();
+        }
+
+        private static string ChannelDisplayName(string key)
+        {
+            if (key == "pushplus") return "PushPlus（微信）";
+            if (key == "feishu") return "飞书群机器人";
+            if (key == "smtp") return "SMTP 邮件";
+            return key;
+        }
+
+        private void RefreshPriorityList(ListBox list, int selected)
+        {
+            if (list == null) return;
+            string[] order = AppSettings.NormalizeChannelOrder(_settings.ChannelOrder);
+            list.BeginUpdate();
+            list.Items.Clear();
+            for (int i = 0; i < order.Length; i++)
+                list.Items.Add((i + 1) + ". " + ChannelDisplayName(order[i]));
+            if (selected < 0) selected = 0;
+            if (selected >= list.Items.Count) selected = list.Items.Count - 1;
+            list.SelectedIndex = selected;
+            list.EndUpdate();
+        }
+
+        private void SwapChannel(int a, int b)
+        {
+            string[] order = AppSettings.NormalizeChannelOrder(_settings.ChannelOrder);
+            if (a < 0 || b < 0 || a >= order.Length || b >= order.Length) return;
+            string t = order[a];
+            order[a] = order[b];
+            order[b] = t;
+            _settings.ChannelOrder = order;
+            Save();
+        }
+
+        private void ExportConfig()
+        {
+            using (SaveFileDialog dlg = new SaveFileDialog())
+            {
+                dlg.Title = "导出配置";
+                dlg.Filter = "JSON 配置文件 (*.json)|*.json|所有文件 (*.*)|*.*";
+                dlg.FileName = "ai-traffic-light-config.json";
+                if (dlg.ShowDialog(this) != DialogResult.OK) return;
+
+                DialogResult warn = MessageBox.Show(this,
+                    "导出的配置文件包含推送 Token / Webhook / 签名密钥 / SMTP 授权码（明文），\n请妥善保管，不要发给不可信的人。\n\n继续导出吗？",
+                    "导出配置", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+                if (warn != DialogResult.Yes) return;
+
+                try
+                {
+                    File.WriteAllText(dlg.FileName, ConfigIO.ExportText(_settings), new System.Text.UTF8Encoding(false));
+                    MessageBox.Show(this, "配置已导出：\n" + dlg.FileName, "导出成功",
+                        MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show(this, "导出失败：" + ex.Message, "导出配置",
+                        MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
+            }
+        }
+
+        private void ImportConfig()
+        {
+            using (OpenFileDialog dlg = new OpenFileDialog())
+            {
+                dlg.Title = "导入配置";
+                dlg.Filter = "JSON 配置文件 (*.json)|*.json|所有文件 (*.*)|*.*";
+                if (dlg.ShowDialog(this) != DialogResult.OK) return;
+
+                string text;
+                try { text = File.ReadAllText(dlg.FileName); }
+                catch (Exception ex)
+                {
+                    MessageBox.Show(this, "读取失败：" + ex.Message, "导入配置",
+                        MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+
+                string err;
+                AppSettings imported = ConfigIO.Parse(text, out err);
+                if (imported == null)
+                {
+                    MessageBox.Show(this, "导入失败：" + err, "导入配置",
+                        MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+
+                DialogResult ok = MessageBox.Show(this,
+                    "将用配置文件覆盖当前设置（包括通知渠道、密钥、已监控会话选择等），\n窗口位置等本机状态会保留。\n\n继续导入吗？",
+                    "导入配置", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+                if (ok != DialogResult.Yes) return;
+
+                string backup = ConfigIO.BackupCurrent();
+                _settings.CopyPortableFrom(imported);
+                _settings.Save();
+
+                string msg = "配置已导入并生效。";
+                if (!string.IsNullOrEmpty(backup)) msg += "\n原配置已备份到：\n" + backup;
+                MessageBox.Show(this, msg, "导入成功", MessageBoxButtons.OK, MessageBoxIcon.Information);
+
+                // 事件处理返回后再重建界面，避免在当前按钮的点击回调里销毁自身
+                try
+                {
+                    BeginInvoke((MethodInvoker)delegate
+                    {
+                        if (!IsDisposed) Rebuild();
+                    });
+                }
+                catch { }
+            }
+        }
+
+        private Label AddFieldLabel(string text, int x, int y)
+        {
+            Label l = new Label();
+            l.Text = text;
+            l.AutoSize = true;
+            l.Font = _fonts.F85;
+            l.ForeColor = Ui.Text;
+            l.BackColor = Ui.Bg;
+            l.Location = new Point(x, y);
+            _scroll.Controls.Add(l);
+            return l;
+        }
+
+        private void AddHint(string text, int x, int y)
+        {
+            Label l = new Label();
+            l.Text = text;
+            l.AutoSize = true;
+            l.Font = _fonts.F75;
+            l.ForeColor = Ui.TextFaint;
+            l.BackColor = Ui.Bg;
+            l.Location = new Point(x, y);
+            _scroll.Controls.Add(l);
+        }
+
+        private TextBox AddTextBox(string value, int x, int y, int width, bool password)
+        {
+            TextBox tb = new TextBox();
+            tb.Text = value ?? "";
+            tb.Font = _fonts.F85;
+            tb.BackColor = Ui.Bg2;
+            tb.ForeColor = Ui.Text;
+            tb.BorderStyle = BorderStyle.FixedSingle;
+            tb.Location = new Point(x, y);
+            tb.Width = Math.Max(Px(40), width);
+            if (password) tb.UseSystemPasswordChar = true;
+            _scroll.Controls.Add(tb);
+            return tb;
+        }
+
+        private Button AddSmallButton(string text, int y)
+        {
+            Button b = new Button();
+            b.Text = text;
+            b.Size = new Size(Px(86), Px(26));
+            b.Location = new Point(ClientSize.Width - Px(24) - b.Width, y);
+            b.FlatStyle = FlatStyle.Flat;
+            b.FlatAppearance.BorderColor = Ui.Line;
+            b.BackColor = Ui.Bg3;
+            b.ForeColor = Ui.Text;
+            _scroll.Controls.Add(b);
+            return b;
+        }
+
+        private Button AddInlineButton(string text, int x, int y, int w, int h)
+        {
+            Button b = new Button();
+            b.Text = text;
+            b.Size = new Size(w, h);
+            b.Location = new Point(x, y);
+            b.FlatStyle = FlatStyle.Flat;
+            b.FlatAppearance.BorderColor = Ui.Line;
+            b.BackColor = Ui.Bg3;
+            b.ForeColor = Ui.Text;
+            _scroll.Controls.Add(b);
+            return b;
+        }
+
+        private Label AddStatusLabel(int x, int y)
+        {
+            Label l = new Label();
+            l.Text = "";
+            l.AutoSize = false;
+            l.Font = _fonts.F75;
+            l.ForeColor = Ui.TextFaint;
+            l.BackColor = Ui.Bg;
+            l.Location = new Point(x, y);
+            l.Size = new Size(ClientSize.Width - Px(48), Px(30));
+            _scroll.Controls.Add(l);
+            return l;
+        }
+
+        private void StartChannelTest(string channel, Button button, Label status)
+        {
+            if (button != null) button.Enabled = false;
+            if (status != null)
+            {
+                status.ForeColor = Ui.TextDim;
+                status.Text = "正在发送测试…";
+            }
+
+            Thread t = new Thread(delegate()
+            {
+                string err = "";
+                try { err = PushChannels.SendTest(channel, _settings); }
+                catch (Exception ex) { err = ex.GetType().Name; }
+                if (IsDisposed) return;
+                try
+                {
+                    BeginInvoke((MethodInvoker)delegate
+                    {
+                        if (IsDisposed) return;
+                        if (button != null && !button.IsDisposed) button.Enabled = true;
+                        if (status != null && !status.IsDisposed)
+                        {
+                            if (string.IsNullOrEmpty(err))
+                            {
+                                status.ForeColor = Ui.Green;
+                                status.Text = "测试发送成功，请查看接收渠道";
+                            }
+                            else
+                            {
+                                status.ForeColor = Ui.Red;
+                                status.Text = "测试失败：" + err;
+                            }
+                        }
+                    });
+                }
+                catch { }
+            });
+            t.IsBackground = true;
+            t.Start();
         }
 
         private void ApplyPendingUpdate()
