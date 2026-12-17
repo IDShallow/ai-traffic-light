@@ -29,6 +29,7 @@ namespace ClaudeTrafficLight
         private ComboBox _uiScale;
         private Panel _scroll;
         private int _restoreScrollY = -1;
+        private int _activePage = 0;
         public event Action UiScaleChanged;
         private readonly List<SessionInfo> _sessions;
         private readonly Func<SessionInfo, string> _nameProvider;
@@ -146,13 +147,17 @@ namespace ClaudeTrafficLight
             MaximumSize = Size.Empty;
             ClientSize = new Size(Px(470), Px(870));
 
+            // 顶部页签（固定不滚动）
+            int tabH = Px(38);
+            BuildTabs(HeaderH, tabH);
+
             // 内容放进可滚动面板：手动放大时 1080p 也放得下
             _scroll = new Panel();
-            _scroll.Location = new Point(0, HeaderH);
-            _scroll.Size = new Size(ClientSize.Width, ClientSize.Height - HeaderH);
+            _scroll.Location = new Point(0, HeaderH + tabH);
+            _scroll.Size = new Size(ClientSize.Width, ClientSize.Height - HeaderH - tabH);
             _scroll.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
             _scroll.AutoScroll = true;
-            _scroll.AutoScrollMinSize = new Size(0, Px(870) - HeaderH);
+            _scroll.AutoScrollMinSize = new Size(0, Px(40));
             _scroll.BackColor = Ui.Bg;
             Controls.Add(_scroll);
 
@@ -160,8 +165,10 @@ namespace ClaudeTrafficLight
             int y = Px(12);
             int step = Px(30);
 
-            if (AddSectionHeader("general", "常规与提示", x, ref y))
+            if (_activePage == 0)
             {
+            AddIntro("窗口外观、提示行为、开机自启与隐私等基础设置", x, y);
+            y += Px(24);
             _checks[0] = AddCheck("窗口总在最前", x, y, _settings.TopMost, delegate { _settings.TopMost = _checks[0].Checked; Save(); });
             y += step;
             _checks[1] = AddCheck("需要你回答时提示", x, y, _settings.NotifyNeeds, delegate { _settings.NotifyNeeds = _checks[1].Checked; Save(); });
@@ -269,8 +276,10 @@ namespace ClaudeTrafficLight
             }
 
             // ---- 版本 / 检查更新 ----
-            if (AddSectionHeader("update", "版本、更新与钩子", x, ref y))
+            if (_activePage == 2)
             {
+            AddIntro("版本与自动更新、GitHub 项目主页、Claude 钩子", x, y);
+            y += Px(26);
             Label ver = new Label();
             ver.Text = "当前版本 v" + AppInfo.Version;
             ver.AutoSize = true;
@@ -322,9 +331,10 @@ namespace ClaudeTrafficLight
             starHint.BackColor = Ui.Bg;
             starHint.Location = new Point(x, y + Px(20));
             _scroll.Controls.Add(starHint);
+            AddLink("查看完整使用说明与设置指南 ↗", AppInfo.RepoUrl + "#%E4%BD%BF%E7%94%A8", x, y + Px(42));
 
             // ---- 钩子 ----
-            y += Px(56);
+            y += Px(68);
             Label hookTitle = new Label();
             hookTitle.Text = "精确状态（Claude 钩子）";
             hookTitle.ForeColor = Ui.Text;
@@ -365,10 +375,12 @@ namespace ClaudeTrafficLight
             }
 
             // ---- 监控来源 ----
-            if (AddSectionHeader("monitor", "监控来源", x, ref y))
+            if (_activePage == 3)
             {
+            AddIntro("选择要监控的来源与会话；取消勾选的会话不显示也不提醒", x, y);
+            y += Px(26);
             Label sources = new Label();
-            sources.Text = "启用的来源";
+            sources.Text = "监控来源";
             sources.AutoSize = true;
             sources.Font = _fonts.F75;
             sources.ForeColor = Ui.TextFaint;
@@ -397,9 +409,11 @@ namespace ClaudeTrafficLight
             y += Px(34);
             }
 
-            // ---- 外部通知（飞书 / Qmsg / SMTP）----
-            if (AddSectionHeader("external", "外部通知", x, ref y))
+            // ---- 外部通知（Qmsg 推荐 / 飞书 / SMTP）----
+            if (_activePage == 1)
             {
+            AddIntro("不在电脑边时把状态变化推送到手机；推荐 Qmsg 酱（QQ）", x, y);
+            y += Px(24);
             _checks[15] = AddCheck("外部推送（离开电脑也能收到提醒）", x, y, _settings.ExternalNotify,
                 delegate { _settings.ExternalNotify = _checks[15].Checked; Save(); });
             y += Px(28);
@@ -416,7 +430,7 @@ namespace ClaudeTrafficLight
             y += Px(24);
 
             Label priLabel = new Label();
-            priLabel.Text = "渠道优先级（从上到下依次尝试，成功即停）";
+            priLabel.Text = "渠道优先级（推荐 Qmsg 在前；从上到下依次尝试，成功即停）";
             priLabel.AutoSize = true;
             priLabel.Font = _fonts.F85;
             priLabel.ForeColor = Ui.Text;
@@ -492,12 +506,35 @@ namespace ClaudeTrafficLight
             AddHint("开启隐私模式时，外发内容强制只发送「仅状态」", x + Px(22), y);
             y += Px(22);
 
+            // Qmsg 酱（QQ，推荐）
+            _checks[17] = AddCheck("Qmsg 酱（QQ·推荐）", x, y, _settings.QmsgEnabled,
+                delegate { _settings.QmsgEnabled = _checks[17].Checked; Save(); });
+            Button qmTest = AddSmallButton("发送测试", y - Px(3));
+            qmTest.Click += delegate { StartChannelTest("qmsg", qmTest, _qmsgStatus); };
+            y += Px(30);
+
+            AddFieldLabel("Key", x, y + Px(3));
+            TextBox qmKey = AddTextBox(_settings.QmsgKey, x + Px(72), y,
+                ClientSize.Width - Px(24) - (x + Px(72)), true);
+            qmKey.TextChanged += delegate { _settings.QmsgKey = qmKey.Text.Trim(); Save(); };
+            y += Px(28);
+            AddLink("打开 qmsg.zendee.cn 用 QQ 登录获取 Key ↗", "https://qmsg.zendee.cn/", x + Px(72), y);
+            y += Px(20);
+            AddHint("① 用 QQ 登录后复制 Key；② QQ 扫码加机器人并把 Key 发给它完成绑定", x + Px(22), y);
+            y += Px(20);
+            AddHint("③ 点发送测试；每日 500 条、同一 Key 3 秒 1 条；链接/IP/长数字自动过滤", x + Px(22), y);
+            y += Px(22);
+            _qmsgStatus = AddStatusLabel(x, y);
+            y += Px(30);
+
             // 飞书
-            _checks[16] = AddCheck("飞书群机器人", x, y, _settings.FeishuEnabled,
+            _checks[16] = AddCheck("飞书群机器人（需建群）", x, y, _settings.FeishuEnabled,
                 delegate { _settings.FeishuEnabled = _checks[16].Checked; Save(); });
             Button fsTest = AddSmallButton("发送测试", y - Px(3));
             fsTest.Click += delegate { StartChannelTest("feishu", fsTest, _feishuStatus); };
             y += Px(30);
+            AddHint("群设置 → 添加自定义机器人 → 复制 Webhook；建议开「签名校验」", x + Px(22), y);
+            y += Px(22);
 
             AddFieldLabel("Webhook", x, y + Px(3));
             TextBox fsWebhook = AddTextBox(_settings.FeishuWebhook, x + Px(72), y,
@@ -510,26 +547,9 @@ namespace ClaudeTrafficLight
                 ClientSize.Width - Px(24) - (x + Px(72)), true);
             fsSecret.TextChanged += delegate { _settings.FeishuSecret = fsSecret.Text.Trim(); Save(); };
             y += Px(28);
-            AddHint("密钥可留空；建议在飞书机器人安全设置里开启「签名校验」", x + Px(72), y);
+            AddHint("密钥可留空；飞书机器人安全设置建议用签名校验", x + Px(72), y);
             y += Px(22);
             _feishuStatus = AddStatusLabel(x, y);
-            y += Px(30);
-
-            // Qmsg 酱（QQ）
-            _checks[17] = AddCheck("Qmsg 酱（QQ）", x, y, _settings.QmsgEnabled,
-                delegate { _settings.QmsgEnabled = _checks[17].Checked; Save(); });
-            Button qmTest = AddSmallButton("发送测试", y - Px(3));
-            qmTest.Click += delegate { StartChannelTest("qmsg", qmTest, _qmsgStatus); };
-            y += Px(30);
-
-            AddFieldLabel("Key", x, y + Px(3));
-            TextBox qmKey = AddTextBox(_settings.QmsgKey, x + Px(72), y,
-                ClientSize.Width - Px(24) - (x + Px(72)), true);
-            qmKey.TextChanged += delegate { _settings.QmsgKey = qmKey.Text.Trim(); Save(); };
-            y += Px(28);
-            AddHint("在 qmsg.zendee.cn 获取 Key；每日 500 条、同一 Key 3 秒 1 条", x + Px(72), y);
-            y += Px(22);
-            _qmsgStatus = AddStatusLabel(x, y);
             y += Px(30);
 
             // SMTP
@@ -622,7 +642,7 @@ namespace ClaudeTrafficLight
             smtpTo.TextChanged += delegate { _settings.SmtpTo = smtpTo.Text.Trim(); Save(); };
             y += Px(28);
 
-            AddHint("QQ/163/126 需授权码；465=SSL / 587=STARTTLS", sx, y);
+            AddHint("邮箱预设自动填服务器/端口；QQ/163/126 填授权码；465=SSL / 587=STARTTLS", x + Px(22), y);
             y += Px(22);
             _smtpStatus = AddStatusLabel(x, y);
             y += Px(24);
@@ -685,25 +705,41 @@ namespace ClaudeTrafficLight
             return key;
         }
 
-        private bool IsSectionCollapsed(string key)
+        private static readonly string[] PageTitles = new string[]
         {
-            string[] arr = _settings.CollapsedSections ?? new string[0];
-            for (int i = 0; i < arr.Length; i++)
-                if (string.Equals(arr[i], key, StringComparison.OrdinalIgnoreCase)) return true;
-            return false;
+            "常规", "外部通知", "更新·钩子", "监控来源"
+        };
+
+        private void BuildTabs(int top, int height)
+        {
+            int x0 = Px(24);
+            int gap = Px(6);
+            int total = ClientSize.Width - Px(48);
+            int w = (total - gap * 3) / 4;
+            for (int i = 0; i < PageTitles.Length; i++)
+            {
+                Button b = new Button();
+                bool active = i == _activePage;
+                b.Text = PageTitles[i];
+                b.Font = _fonts.F85;
+                b.FlatStyle = FlatStyle.Flat;
+                b.FlatAppearance.BorderColor = active ? Ui.TextDim : Ui.Line;
+                b.BackColor = active ? Ui.Bg3 : Ui.Bg2;
+                b.ForeColor = active ? Ui.Text : Ui.TextDim;
+                b.Location = new Point(x0 + i * (w + gap), top + Px(7));
+                b.Size = new Size(w, height - Px(12));
+                b.Cursor = Cursors.Hand;
+                int page = i;
+                b.Click += delegate { SwitchPage(page); };
+                Controls.Add(b);
+            }
         }
 
-        private void ToggleSection(string key)
+        private void SwitchPage(int page)
         {
-            List<string> list = new List<string>(_settings.CollapsedSections ?? new string[0]);
-            string existing = null;
-            for (int i = 0; i < list.Count; i++)
-                if (string.Equals(list[i], key, StringComparison.OrdinalIgnoreCase)) { existing = list[i]; break; }
-            if (existing != null) list.Remove(existing);
-            else list.Add(key);
-            _settings.CollapsedSections = AppSettings.NormalizeCollapsedSections(list.ToArray());
-            Save();
-            _restoreScrollY = _scroll != null ? -_scroll.AutoScrollPosition.Y : 0;
+            if (page == _activePage) return;
+            _activePage = page;
+            _restoreScrollY = 0;
             try
             {
                 BeginInvoke((MethodInvoker)delegate
@@ -714,25 +750,35 @@ namespace ClaudeTrafficLight
             catch { }
         }
 
-        private bool AddSectionHeader(string key, string title, int x, ref int y)
+        private void AddIntro(string text, int x, int y)
         {
-            bool collapsed = IsSectionCollapsed(key);
-            Button b = new Button();
-            b.Text = (collapsed ? "▶  " : "▼  ") + title + (collapsed ? "（已收起）" : "");
-            b.TextAlign = ContentAlignment.MiddleLeft;
-            b.Padding = new Padding(Px(8), 0, 0, 0);
-            b.Font = _fonts.F95B;
-            b.BackColor = Ui.Bg2;
-            b.ForeColor = Ui.Text;
-            b.FlatStyle = FlatStyle.Flat;
-            b.FlatAppearance.BorderColor = Ui.Line;
-            b.Size = new Size(ClientSize.Width - Px(48), Px(30));
-            b.Location = new Point(x, y);
-            b.Cursor = Cursors.Hand;
-            b.Click += delegate { ToggleSection(key); };
-            _scroll.Controls.Add(b);
-            y += Px(38);
-            return !collapsed;
+            Label l = new Label();
+            l.Text = text;
+            l.AutoSize = true;
+            l.Font = _fonts.F8;
+            l.ForeColor = Ui.TextDim;
+            l.BackColor = Ui.Bg;
+            l.Location = new Point(x, y);
+            _scroll.Controls.Add(l);
+        }
+
+        private Label AddLink(string text, string url, int x, int y)
+        {
+            Label l = new Label();
+            l.Text = text;
+            l.AutoSize = true;
+            l.Font = _fonts.F75;
+            l.ForeColor = Color.FromArgb(120, 170, 255);
+            l.BackColor = Ui.Bg;
+            l.Cursor = Cursors.Hand;
+            l.Location = new Point(x, y);
+            l.Click += delegate
+            {
+                try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
+                catch { }
+            };
+            _scroll.Controls.Add(l);
+            return l;
         }
 
         private void RefreshPriorityList(ListBox list, int selected)
@@ -1070,9 +1116,12 @@ namespace ClaudeTrafficLight
 
         private void CheckUpdates()
         {
-            _updateBtn.Enabled = false;
-            _updateStatus.ForeColor = Ui.TextDim;
-            _updateStatus.Text = "正在检查更新…";
+            if (_updateBtn != null) _updateBtn.Enabled = false;
+            if (_updateStatus != null)
+            {
+                _updateStatus.ForeColor = Ui.TextDim;
+                _updateStatus.Text = "正在检查更新…";
+            }
 
             Thread t = new Thread(delegate()
             {
@@ -1089,9 +1138,12 @@ namespace ClaudeTrafficLight
                     {
                         BeginInvoke((MethodInvoker)delegate
                         {
-                            _updateBtn.Enabled = true;
-                            _updateStatus.ForeColor = Ui.Red;
-                            _updateStatus.Text = Ui.Shorten(ex.Message, 80);
+                            if (_updateBtn != null && !_updateBtn.IsDisposed) _updateBtn.Enabled = true;
+                            if (_updateStatus != null && !_updateStatus.IsDisposed)
+                            {
+                                _updateStatus.ForeColor = Ui.Red;
+                                _updateStatus.Text = Ui.Shorten(ex.Message, 80);
+                            }
                         });
                     }
                     catch { }
@@ -1103,17 +1155,23 @@ namespace ClaudeTrafficLight
 
         private void OnUpdateChecked(UpdateInfo info)
         {
-            _updateBtn.Enabled = true;
+            if (_updateBtn != null && !_updateBtn.IsDisposed) _updateBtn.Enabled = true;
 
             if (info == null)
             {
-                _updateStatus.ForeColor = Ui.Green;
-                _updateStatus.Text = "已是最新版本（v" + AppInfo.Version + "）";
+                if (_updateStatus != null && !_updateStatus.IsDisposed)
+                {
+                    _updateStatus.ForeColor = Ui.Green;
+                    _updateStatus.Text = "已是最新版本（v" + AppInfo.Version + "）";
+                }
                 return;
             }
 
-            _updateStatus.ForeColor = Ui.Amber;
-            _updateStatus.Text = "发现新版本 v" + info.Version;
+            if (_updateStatus != null && !_updateStatus.IsDisposed)
+            {
+                _updateStatus.ForeColor = Ui.Amber;
+                _updateStatus.Text = "发现新版本 v" + info.Version;
+            }
             if (UpdateFound != null) UpdateFound(info);
 
             string notes = string.IsNullOrEmpty(info.Notes) ? "" : "\n\n" + info.Notes;

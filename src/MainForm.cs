@@ -39,7 +39,7 @@ namespace ClaudeTrafficLight
         private volatile bool _sessionLocked;
         private volatile bool _suspended;
 
-        private Rectangle _btnOverview, _btnSettings, _btnMin, _btnClose;
+        private Rectangle _btnOverview, _btnSettings, _btnMin, _btnClose, _btnAway;
         private ToolStripMenuItem _miPrivacy;
         private readonly Dictionary<string, int> _aliases =
             new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
@@ -298,6 +298,7 @@ namespace ClaudeTrafficLight
             _btnMin = new Rectangle(Width - Px(56), Px(9), Px(24), Px(24));
             _btnSettings = new Rectangle(Width - Px(110), Px(9), bw, bh);
             _btnOverview = new Rectangle(Width - Px(160), Px(9), bw, bh);
+            _btnAway = new Rectangle(Width - Px(214), Px(9), Px(50), Px(24));
         }
 
         private void EnsureOnScreen()
@@ -348,8 +349,8 @@ namespace ClaudeTrafficLight
             DrawTrafficLight(g, housing, overall, Pulse());
 
             TextRenderer.DrawText(g, "AI 状态", _fonts.F12B,
-                new Rectangle(Px(64), Px(11), Width - Px(64) - Px(168), Px(24)),
-                Ui.Text, TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
+                new Rectangle(Px(64), Px(11), Width - Px(64) - Px(222), Px(24)),
+                Ui.Text, TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
 
             string sub;
             if (total == 0)
@@ -378,9 +379,10 @@ namespace ClaudeTrafficLight
             else if (working > 0) subColor = Ui.Amber;
 
             TextRenderer.DrawText(g, sub, _fonts.F85,
-                new Rectangle(Px(64), Px(36), Width - Px(64) - Px(168), Px(20)),
+                new Rectangle(Px(64), Px(36), Width - Px(64) - Px(222), Px(20)),
                 subColor, TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
 
+            DrawAwayButton(g, _btnAway, _settings.AwayMode, _hotHeader == 5);
             DrawHeaderButton(g, _btnOverview, "总览", _hotHeader == 1);
             DrawHeaderButton(g, _btnSettings, "设置", _hotHeader == 2);
             DrawHeaderButton(g, _btnMin, "—", _hotHeader == 3);
@@ -437,6 +439,23 @@ namespace ClaudeTrafficLight
                 TextRenderer.DrawText(g, "!", _fonts.F8B, new Rectangle((int)(cx - r), (int)(cy[0] - r), (int)(r * 2), (int)(r * 2)),
                     Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
             }
+        }
+
+        private void DrawAwayButton(Graphics g, Rectangle r, bool active, bool hot)
+        {
+            int rad = Px(5);
+            if (active)
+            {
+                Ui.FillRound(g, r, rad, Ui.Amber);
+            }
+            else
+            {
+                if (hot) Ui.FillRound(g, r, rad, Color.FromArgb(28, 255, 255, 255));
+                Ui.DrawRound(g, r, rad, Ui.Line, 1f);
+            }
+            TextRenderer.DrawText(g, active ? "暂离中" : "暂离", _fonts.F75, r,
+                active ? Ui.Bg : (hot ? Ui.Text : Ui.TextDim),
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
         }
 
         private void DrawHeaderButton(Graphics g, Rectangle r, string text, bool hot)
@@ -507,7 +526,8 @@ namespace ClaudeTrafficLight
         {
             base.OnMouseMove(e);
             int hot = 0;
-            if (_btnOverview.Contains(e.Location)) hot = 1;
+            if (_btnAway.Contains(e.Location)) hot = 5;
+            else if (_btnOverview.Contains(e.Location)) hot = 1;
             else if (_btnSettings.Contains(e.Location)) hot = 2;
             else if (_btnMin.Contains(e.Location)) hot = 3;
             else if (_btnClose.Contains(e.Location)) hot = 4;
@@ -540,6 +560,7 @@ namespace ClaudeTrafficLight
             if (_btnMin.Contains(e.Location)) { WindowState = FormWindowState.Minimized; return; }
             if (_btnSettings.Contains(e.Location)) { OpenSettings(); return; }
             if (_btnOverview.Contains(e.Location)) { ToggleOverview(); return; }
+            if (_btnAway.Contains(e.Location)) { ToggleAway(); return; }
 
             if (e.Y < HeaderH)
             {
@@ -615,6 +636,7 @@ namespace ClaudeTrafficLight
             if (needs > 0) tip += "，" + needs + " 个需要你";
             else if (errors > 0) tip += "，" + errors + " 个出错";
             else if (working > 0) tip += "，" + working + " 个工作中";
+            if (_settings.AwayMode) tip += "，暂离中";
             if (tip.Length > 62) tip = tip.Substring(0, 62);
             _tray.Text = tip;
             Icon = AppIcon.ForState(overall);
@@ -1074,6 +1096,16 @@ namespace ClaudeTrafficLight
             return IsForcedAway() || _settings.AwayMode;
         }
 
+        private void ToggleAway()
+        {
+            _settings.AwayMode = !_settings.AwayMode;
+            _settings.Save();
+            SyncMenu();
+            Log.Write("awayMode=" + _settings.AwayMode);
+            Invalidate(new Rectangle(0, 0, Width, HeaderH));
+            if (_overview != null && !_overview.IsDisposed) _overview.Invalidate();
+        }
+
         // ---------- 设置 ----------
 
         private void OpenSettings()
@@ -1212,6 +1244,11 @@ namespace ClaudeTrafficLight
                 if (_overview == null || _overview.IsDisposed)
                 {
                     _overview = new OverviewForm(_settings, new Rectangle(Location, Size));
+                    _overview.AwayModeChanged += delegate
+                    {
+                        SyncMenu();
+                        Invalidate(new Rectangle(0, 0, Width, HeaderH));
+                    };
                     _overview.NameProvider = NameFor;
                     _overview.PrivacyMode = _settings.PrivacyMode;
                     _overview.CellClicked += delegate(string id)

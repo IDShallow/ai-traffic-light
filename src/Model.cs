@@ -171,39 +171,12 @@ namespace ClaudeTrafficLight
         public bool AwayMode;
         /// <summary>锁屏/休眠/屏保时自动推送（即使外部推送总开关关闭）。</summary>
         public bool PushOnLocked;
-        /// <summary>外部渠道优先级顺序（"feishu" / "qmsg" / "smtp"）：依次尝试，成功即停。</summary>
+        /// <summary>外部渠道优先级顺序（"qmsg" / "feishu" / "smtp"）：依次尝试，成功即停。</summary>
         public string[] ChannelOrder = DefaultChannelOrder();
-        /// <summary>设置页收起的分区：general / update / monitor / external。</summary>
-        public string[] CollapsedSections = DefaultCollapsedSections();
-
-        public static string[] DefaultCollapsedSections()
-        {
-            return new string[] { "update", "monitor" };
-        }
-
-        public static bool IsSectionKey(string key)
-        {
-            return key == "general" || key == "update" || key == "monitor" || key == "external";
-        }
-
-        public static string[] NormalizeCollapsedSections(string[] input)
-        {
-            List<string> list = new List<string>();
-            if (input != null)
-            {
-                for (int i = 0; i < input.Length; i++)
-                {
-                    string k = (input[i] ?? "").Trim().ToLowerInvariant();
-                    if (!IsSectionKey(k) || list.Contains(k)) continue;
-                    list.Add(k);
-                }
-            }
-            return list.ToArray();
-        }
 
         public static string[] DefaultChannelOrder()
         {
-            return new string[] { "feishu", "qmsg", "smtp" };
+            return new string[] { "qmsg", "feishu", "smtp" };
         }
 
         public static string NormalizeSmtpPreset(string preset)
@@ -358,7 +331,6 @@ namespace ClaudeTrafficLight
             AwayMode = Json.Bool(d, "awayMode", AwayMode);
             PushOnLocked = Json.Bool(d, "pushOnLocked", PushOnLocked);
             if (d.ContainsKey("channelOrder")) ChannelOrder = NormalizeChannelOrder(Strings(d, "channelOrder"));
-            if (d.ContainsKey("collapsedSections")) CollapsedSections = NormalizeCollapsedSections(Strings(d, "collapsedSections"));
         }
 
         private static double Number(Dictionary<string, object> d, string key, double def)
@@ -448,7 +420,6 @@ namespace ClaudeTrafficLight
             d["awayMode"] = AwayMode;
             d["pushOnLocked"] = PushOnLocked;
             d["channelOrder"] = NormalizeChannelOrder(ChannelOrder);
-            d["collapsedSections"] = NormalizeCollapsedSections(CollapsedSections);
             return d;
         }
 
@@ -494,7 +465,6 @@ namespace ClaudeTrafficLight
             AwayMode = o.AwayMode;
             PushOnLocked = o.PushOnLocked;
             ChannelOrder = NormalizeChannelOrder(o.ChannelOrder);
-            CollapsedSections = NormalizeCollapsedSections(o.CollapsedSections);
         }
 
         public void Save()

@@ -13,6 +13,7 @@ namespace ClaudeTrafficLight
         public event Action<SessionInfo> CellActivated;
         public event Action OpenMainRequested;
         public event Action ClosedByUser;
+        public event Action AwayModeChanged;
 
         private readonly AppSettings _settings;
         private readonly Rectangle _anchor;
@@ -28,7 +29,7 @@ namespace ClaudeTrafficLight
         private int _pad = 8;
         private int _gap = 6;
         private int _cellW, _cellH, _headerH, _cols;
-        private Rectangle _btnClose;
+        private Rectangle _btnClose, _btnAway;
 
         public OverviewForm(AppSettings settings, Rectangle anchor)
         {
@@ -166,6 +167,7 @@ namespace ClaudeTrafficLight
         {
             base.OnResize(e);
             _btnClose = new Rectangle(Width - Px(24), Px(4), Px(20), Px(20));
+            _btnAway = new Rectangle(Width - Px(72), Px(3), Px(44), Px(20));
             try
             {
                 using (GraphicsPath p = Ui.RoundPath(new Rectangle(0, 0, Width, Height), Px(10)))
@@ -218,8 +220,10 @@ namespace ClaudeTrafficLight
             else if (working > 0) title += " · " + working + " 工作中";
 
             Color tc = needs > 0 ? Ui.Red : errors > 0 ? Ui.Magenta : working > 0 ? Ui.Amber : Ui.TextDim;
-            TextRenderer.DrawText(g, title, _fonts.F8, new Rectangle(Px(10), Px(4), Width - Px(36), Px(18)),
-                tc, TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter);
+            TextRenderer.DrawText(g, title, _fonts.F8, new Rectangle(Px(10), Px(4), Width - Px(86), Px(18)),
+                tc, TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+
+            DrawAwayButton(g, _btnAway, _settings.AwayMode, _hot == -3);
 
             TextRenderer.DrawText(g, "×", _fonts.F8, _btnClose,
                 _hot == -2 ? Ui.Text : Ui.TextFaint,
@@ -274,15 +278,33 @@ namespace ClaudeTrafficLight
                 g.DrawPath(p, path);
         }
 
+        private void DrawAwayButton(Graphics g, Rectangle r, bool active, bool hot)
+        {
+            int rad = Px(5);
+            if (active)
+            {
+                Ui.FillRound(g, r, rad, Ui.Amber);
+            }
+            else
+            {
+                if (hot) Ui.FillRound(g, r, rad, Color.FromArgb(28, 255, 255, 255));
+                Ui.DrawRound(g, r, rad, Ui.Line, 1f);
+            }
+            TextRenderer.DrawText(g, active ? "暂离中" : "暂离", _fonts.F75, r,
+                active ? Ui.Bg : (hot ? Ui.Text : Ui.TextDim),
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+        }
+
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
             int hot = CellAt(e.Location);
             if (_btnClose.Contains(e.Location)) hot = -2;
+            else if (_btnAway.Contains(e.Location)) hot = -3;
             if (hot != _hot)
             {
                 _hot = hot;
-                Cursor = hot >= 0 ? Cursors.Hand : (hot == -2 ? Cursors.Hand : Cursors.Default);
+                Cursor = (hot >= 0 || hot == -2 || hot == -3) ? Cursors.Hand : Cursors.Default;
                 Invalidate();
             }
         }
@@ -303,6 +325,15 @@ namespace ClaudeTrafficLight
                 {
                     Hide();
                     if (ClosedByUser != null) ClosedByUser();
+                    return;
+                }
+
+                if (_btnAway.Contains(e.Location))
+                {
+                    _settings.AwayMode = !_settings.AwayMode;
+                    _settings.Save();
+                    Invalidate();
+                    if (AwayModeChanged != null) AwayModeChanged();
                     return;
                 }
 
