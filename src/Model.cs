@@ -148,13 +148,11 @@ namespace ClaudeTrafficLight
         /// <summary>界面缩放百分比：0 = 跟随系统；100/125/150/175/200。</summary>
         public int UiScalePercent;
 
-        // ---- 外部通知（PushPlus / 飞书 / SMTP）----
+        // ---- 外部通知（飞书 / SMTP）----
         /// <summary>外部推送总开关（离开电脑也能收到提醒）。默认关闭。</summary>
         public bool ExternalNotify;
         /// <summary>外发内容级别：1 仅状态 / 2 +标题·项目 / 3 +摘要 / 4 +问题与选项·最后提问。隐私模式强制按 1。</summary>
         public int ExternalDetail = 2;
-        public bool PushPlusEnabled;
-        public string PushPlusToken = "";
         public bool FeishuEnabled;
         public string FeishuWebhook = "";
         public string FeishuSecret = "";
@@ -169,12 +167,12 @@ namespace ClaudeTrafficLight
         public bool AwayMode;
         /// <summary>锁屏/休眠/屏保时自动推送（即使外部推送总开关关闭）。</summary>
         public bool PushOnLocked;
-        /// <summary>外部渠道优先级顺序（"pushplus" / "feishu" / "smtp"）：依次尝试，成功即停。</summary>
+        /// <summary>外部渠道优先级顺序（"feishu" / "smtp"）：依次尝试，成功即停。</summary>
         public string[] ChannelOrder = DefaultChannelOrder();
 
         public static string[] DefaultChannelOrder()
         {
-            return new string[] { "pushplus", "feishu", "smtp" };
+            return new string[] { "feishu", "smtp" };
         }
 
         public static string[] NormalizeChannelOrder(string[] input)
@@ -199,7 +197,7 @@ namespace ClaudeTrafficLight
 
         public static bool IsChannelKey(string key)
         {
-            return key == "pushplus" || key == "feishu" || key == "smtp";
+            return key == "feishu" || key == "smtp";
         }
 
         public bool IsMuted(SessionInfo s)
@@ -292,8 +290,6 @@ namespace ClaudeTrafficLight
             ExternalNotify = Json.Bool(d, "externalNotify", ExternalNotify);
             ExternalDetail = (int)Json.Long(d, "externalDetail", ExternalDetail);
             if (ExternalDetail < 1 || ExternalDetail > 4) ExternalDetail = 2;
-            PushPlusEnabled = Json.Bool(d, "pushPlusEnabled", PushPlusEnabled);
-            PushPlusToken = Json.Str(d, "pushPlusToken");
             FeishuEnabled = Json.Bool(d, "feishuEnabled", FeishuEnabled);
             FeishuWebhook = Json.Str(d, "feishuWebhook");
             FeishuSecret = Json.Str(d, "feishuSecret");
@@ -381,8 +377,6 @@ namespace ClaudeTrafficLight
             d["startMinimized"] = StartMinimized;
             d["externalNotify"] = ExternalNotify;
             d["externalDetail"] = ExternalDetail;
-            d["pushPlusEnabled"] = PushPlusEnabled;
-            d["pushPlusToken"] = PushPlusToken ?? "";
             d["feishuEnabled"] = FeishuEnabled;
             d["feishuWebhook"] = FeishuWebhook ?? "";
             d["feishuSecret"] = FeishuSecret ?? "";
@@ -425,8 +419,6 @@ namespace ClaudeTrafficLight
             StartMinimized = o.StartMinimized;
             ExternalNotify = o.ExternalNotify;
             ExternalDetail = o.ExternalDetail;
-            PushPlusEnabled = o.PushPlusEnabled;
-            PushPlusToken = o.PushPlusToken ?? "";
             FeishuEnabled = o.FeishuEnabled;
             FeishuWebhook = o.FeishuWebhook ?? "";
             FeishuSecret = o.FeishuSecret ?? "";

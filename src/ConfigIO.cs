@@ -69,8 +69,8 @@ namespace ClaudeTrafficLight
             if (d == null) return false;
             string[] keys = new string[]
             {
-                "externalNotify", "notify", "pushPlusEnabled", "feishuEnabled",
-                "smtpEnabled", "privacyMode", "topMost"
+                "externalNotify", "notify", "feishuEnabled", "smtpEnabled",
+                "privacyMode", "topMost"
             };
             for (int i = 0; i < keys.Length; i++)
                 if (d.ContainsKey(keys[i])) return true;

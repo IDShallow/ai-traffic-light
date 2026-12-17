@@ -139,47 +139,20 @@ namespace ClaudeTrafficLight
         }
     }
 
-    /// <summary>三个外部渠道的纯发送实现（同步、可被后台线程调用）。成功返回 ""，失败返回简短原因。</summary>
+    /// <summary>外部渠道的纯发送实现（同步、可被后台线程调用）。成功返回 ""，失败返回简短原因。</summary>
     internal static class PushChannels
     {
         public static string SendTest(string channel, AppSettings s)
         {
             PushMessage m = PushMessageBuilder.BuildTest(s);
             string err;
-            if (channel == "pushplus") err = SendPushPlus(m, s.PushPlusToken);
-            else if (channel == "feishu") err = SendFeishu(m, s.FeishuWebhook, s.FeishuSecret);
+            if (channel == "feishu") err = SendFeishu(m, s.FeishuWebhook, s.FeishuSecret);
             else if (channel == "smtp") err = SendSmtp(m, s.SmtpHost, s.SmtpPort, s.SmtpUser, s.SmtpPass, s.SmtpFrom, s.SmtpTo);
             else err = "未知渠道";
 
             if (string.IsNullOrEmpty(err)) Log.Write("push " + channel + " test ok");
             else Log.Write("push " + channel + " test fail: " + Ui.Shorten(err, 100));
             return err;
-        }
-
-        public static string SendPushPlus(PushMessage m, string token)
-        {
-            if (string.IsNullOrEmpty(token) || token.Trim().Length == 0) return "请先填写 PushPlus Token";
-            try
-            {
-                Dictionary<string, object> d = new Dictionary<string, object>();
-                d["token"] = token.Trim();
-                d["title"] = m.Title;
-                d["content"] = m.Content;
-                d["template"] = "txt";
-                int status;
-                string body = HttpPostJson("https://www.pushplus.plus/send", Json.Stringify(d), 10000, out status);
-                Dictionary<string, object> r = Json.ParseObject(body);
-                if (r == null) return "PushPlus 返回不是合法 JSON（HTTP " + status + "）";
-                long code = Json.Long(r, "code", -1);
-                if (code == 200) return "";
-                string msg = Json.Str(r, "msg");
-                if (string.IsNullOrEmpty(msg)) msg = "code=" + code;
-                return Ui.Shorten(msg, 120);
-            }
-            catch (Exception ex)
-            {
-                return DescribeError(ex);
-            }
         }
 
         public static string SendFeishu(PushMessage m, string webhook, string secret)
@@ -400,15 +373,7 @@ namespace ClaudeTrafficLight
             for (int i = 0; i < order.Length; i++)
             {
                 string ch = order[i];
-                if (ch == "pushplus")
-                {
-                    if (!s.PushPlusEnabled) continue;
-                    anyEnabled = true;
-                    string err = PushChannels.SendPushPlus(m, s.PushPlusToken);
-                    LogPush("pushplus", kind, err);
-                    if (string.IsNullOrEmpty(err)) return;
-                }
-                else if (ch == "feishu")
+                if (ch == "feishu")
                 {
                     if (!s.FeishuEnabled) continue;
                     anyEnabled = true;

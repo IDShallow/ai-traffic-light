@@ -12,12 +12,11 @@ namespace ClaudeTrafficLight
     internal sealed class SettingsForm : Form
     {
         private readonly AppSettings _settings;
-        private readonly CheckBox[] _checks = new CheckBox[21];
+        private readonly CheckBox[] _checks = new CheckBox[20];
         private Label _hookStatus;
         private Button _hookBtn;
         private Label _updateStatus;
         private Button _updateBtn;
-        private Label _pushPlusStatus;
         private Label _feishuStatus;
         private Label _smtpStatus;
         private Rectangle _btnClose;
@@ -378,7 +377,7 @@ namespace ClaudeTrafficLight
                 delegate { _settings.MonitorDsh = _checks[14].Checked; Save(); });
             y += Px(34);
 
-            // ---- 外部通知（PushPlus / 飞书 / SMTP）----
+            // ---- 外部通知（飞书 / SMTP）----
             Label extTitle = new Label();
             extTitle.Text = "外部通知";
             extTitle.AutoSize = true;
@@ -393,12 +392,12 @@ namespace ClaudeTrafficLight
                 delegate { _settings.ExternalNotify = _checks[15].Checked; Save(); });
             y += Px(28);
 
-            _checks[19] = AddCheck("暂离模式（手动标记不在电脑边）", x, y, _settings.AwayMode,
-                delegate { _settings.AwayMode = _checks[19].Checked; Save(); });
+            _checks[18] = AddCheck("暂离模式（手动标记不在电脑边）", x, y, _settings.AwayMode,
+                delegate { _settings.AwayMode = _checks[18].Checked; Save(); });
             y += Px(28);
 
-            _checks[20] = AddCheck("锁屏/休眠/屏保时自动推送（即使总开关关闭）", x, y, _settings.PushOnLocked,
-                delegate { _settings.PushOnLocked = _checks[20].Checked; Save(); });
+            _checks[19] = AddCheck("锁屏/休眠/屏保时自动推送（即使总开关关闭）", x, y, _settings.PushOnLocked,
+                delegate { _settings.PushOnLocked = _checks[19].Checked; Save(); });
             y += Px(28);
 
             AddHint("在电脑边只弹本机气泡；暂离/锁屏/休眠/屏保时按优先级发外部", x + Px(22), y);
@@ -481,26 +480,9 @@ namespace ClaudeTrafficLight
             AddHint("开启隐私模式时，外发内容强制只发送「仅状态」", x + Px(22), y);
             y += Px(22);
 
-            // PushPlus
-            _checks[16] = AddCheck("PushPlus（微信）", x, y, _settings.PushPlusEnabled,
-                delegate { _settings.PushPlusEnabled = _checks[16].Checked; Save(); });
-            Button ppTest = AddSmallButton("发送测试", y - Px(3));
-            ppTest.Click += delegate { StartChannelTest("pushplus", ppTest, _pushPlusStatus); };
-            y += Px(30);
-
-            AddFieldLabel("Token", x, y + Px(3));
-            TextBox ppToken = AddTextBox(_settings.PushPlusToken, x + Px(56), y,
-                ClientSize.Width - Px(24) - (x + Px(56)), true);
-            ppToken.TextChanged += delegate { _settings.PushPlusToken = ppToken.Text.Trim(); Save(); };
-            y += Px(28);
-            AddHint("在 pushplus.plus 微信扫码获取 Token", x + Px(56), y);
-            y += Px(22);
-            _pushPlusStatus = AddStatusLabel(x, y);
-            y += Px(30);
-
             // 飞书
-            _checks[17] = AddCheck("飞书群机器人", x, y, _settings.FeishuEnabled,
-                delegate { _settings.FeishuEnabled = _checks[17].Checked; Save(); });
+            _checks[16] = AddCheck("飞书群机器人", x, y, _settings.FeishuEnabled,
+                delegate { _settings.FeishuEnabled = _checks[16].Checked; Save(); });
             Button fsTest = AddSmallButton("发送测试", y - Px(3));
             fsTest.Click += delegate { StartChannelTest("feishu", fsTest, _feishuStatus); };
             y += Px(30);
@@ -522,8 +504,8 @@ namespace ClaudeTrafficLight
             y += Px(30);
 
             // SMTP
-            _checks[18] = AddCheck("SMTP 邮件", x, y, _settings.SmtpEnabled,
-                delegate { _settings.SmtpEnabled = _checks[18].Checked; Save(); });
+            _checks[17] = AddCheck("SMTP 邮件", x, y, _settings.SmtpEnabled,
+                delegate { _settings.SmtpEnabled = _checks[17].Checked; Save(); });
             Button smtpTest = AddSmallButton("发送测试", y - Px(3));
             smtpTest.Click += delegate { StartChannelTest("smtp", smtpTest, _smtpStatus); };
             y += Px(30);
@@ -616,7 +598,6 @@ namespace ClaudeTrafficLight
 
         private static string ChannelDisplayName(string key)
         {
-            if (key == "pushplus") return "PushPlus（微信）";
             if (key == "feishu") return "飞书群机器人";
             if (key == "smtp") return "SMTP 邮件";
             return key;
